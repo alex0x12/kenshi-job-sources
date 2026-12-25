@@ -10,7 +10,12 @@ namespace js
         const float BASE_RANGE = 6517.0f; // the game's own search range for a base
         const int MOST = 10000;           // buildings asked from the game at once
 
+        // The job lists of a game just loaded may still be filling up: nothing is forgotten for this long.
+        const unsigned __int64 SETTLE_MS = 5000;
+
         Absences g_absences;
+        bool g_loaded;                   // set by a load or a new game until the next check
+        unsigned __int64 g_judgeFrom;
 
         void add(std::vector<GameData*>& list, GameData* item, itemType only)
         {
@@ -272,10 +277,19 @@ namespace js
         return found;
     }
 
-    void upkeepReset() { g_absences.clear(); }
+    void upkeepReset()
+    {
+        g_absences.clear();
+        g_loaded = true;
+    }
 
     void upkeep(unsigned __int64 nowMs)
     {
+        if (g_loaded)
+        {
+            g_judgeFrom = nowMs + SETTLE_MS;
+            g_loaded = false;
+        }
         Jobs jobs = g_store.all();
         if (jobs.empty() || !ou || !ou->player)
             return;
@@ -344,7 +358,7 @@ namespace js
                 if (!(own && samePlace(placeOf(own), job.target)) && !allLoaded)
                     present = true;
             }
-            if (g_absences.gone(jobKey(job), present, nowMs))
+            if (nowMs >= g_judgeFrom && g_absences.gone(jobKey(job), present, nowMs))
             {
                 g_store.forget(job.hero, job.target);
                 Building* own = toHand(job.target.id).getBuilding();

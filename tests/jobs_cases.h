@@ -295,9 +295,26 @@ void jobsCases()
     jobs[kim].push_back(distant);
     js::upkeepReset();
     js::upkeep(30000);
-    js::upkeep(32000);
+    js::upkeep(36000);
+    js::upkeep(38000);
     check(js::g_store.all().size() == 1, "not forgotten while a target that could be it is not loaded");
     jobs[kim] = all;
+
+    // the job lists of a game just loaded may still be filling up
+    js::g_store.reset();
+    js::toggle(kim, farming, TAKE, tank);
+    all = jobs[kim];
+    jobs[kim].clear();
+    js::upkeepReset();
+    js::upkeep(50000);
+    js::upkeep(52000);
+    js::upkeep(54000);
+    check(js::hasMarks(kim, of(farm)), "right after a load nothing is forgotten");
+    js::upkeep(55100);
+    js::upkeep(56200);
+    check(!js::hasMarks(kim, of(farm)), "and later it is");
+    jobs[kim] = all;
+    js::toggle(kim, farming, TAKE, tank);
 
     objects[kim].name = "Kimberly";
     js::upkeep(40000);

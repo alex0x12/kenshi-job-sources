@@ -30,6 +30,7 @@ namespace js
         typedef bool (*OrderFn)(PlayerInterface*, Building*, const Ogre::Vector3&, bool);
         typedef bool (*EscFn)(void*);
         typedef void (*PanelUpdateFn)(OrdersPanel*, Character*);
+        typedef void (*PanelDestroyFn)(OrdersPanel*);
 
         CellCreateFn o_cellCreate;
         CellUpdateFn o_cellUpdate;
@@ -38,6 +39,7 @@ namespace js
         OrderFn o_order;
         EscFn o_esc;
         PanelUpdateFn o_panelUpdate;
+        PanelDestroyFn o_panelDestroy;
         // The job list panel, as last seen: the headers give no address for the game's own pointer to it.
         OrdersPanel* g_panel;
 
@@ -126,30 +128,27 @@ namespace js
             return job.canTake || job.canStore;
         }
 
+        // Is it a job in the hero's list, not a one-off order that the panel also shows?
+        bool inJobList(Character* hero, int type, const hand& target)
+        {
+            const std::vector<JobEntry> list = jobList(hero);
+            for (size_t i = 0; i < list.size(); ++i)
+                if (list[i].type == type && toId(list[i].target) == toId(target))
+                    return true;
+            return false;
+        }
+
         // The hero, the job and its offer as they are now; false when the mode has nothing left to show.
         bool current(Character*& hero, JobView& job)
         {
             hero = heroOf(g_mode.hero);
-            if (!hero || !offered(g_mode.type, g_mode.target, job))
-                return false;
-            const std::vector<JobEntry> list = jobList(hero);
-            for (size_t i = 0; i < list.size(); ++i)
-                if (list[i].type == g_mode.type && toId(list[i].target) == toId(g_mode.target))
-                    return true;
-            return false; // the job was removed
+            return hero && offered(g_mode.type, g_mode.target, job) && inJobList(hero, g_mode.type, g_mode.target);
         }
 
         void refreshRows()
         {
             if (g_panel)
                 g_panel->refreshOrders();
-        }
-
-        void forgetWidgets()
-        {
-            g_mode.active = false;
-            g_mode.pool.clear();
-            g_mode.badges.clear();
         }
 
         void close()
@@ -161,7 +160,9 @@ namespace js
             destroy(TIP);
             for (size_t i = 0; i < badges; ++i)
                 destroy(badgeName(i));
-            forgetWidgets();
+            g_mode.active = false;
+            g_mode.pool.clear();
+            g_mode.badges.clear();
             refreshRows();
         }
 
@@ -468,7 +469,7 @@ namespace js
                     row.text = data->text;
                     hero = heroOf(row.hero);
                     JobView job;
-                    show = hero && offered(row.type, row.target, job);
+                    show = hero && offered(row.type, row.target, job) && inJobList(hero, row.type, row.target);
                 }
             }
             button->setVisible(show);
@@ -493,6 +494,13 @@ namespace js
         {
             g_panel = self; // before the original: it fills the cells
             o_panelUpdate(self, character);
+        }
+
+        void h_panelDestroy(OrdersPanel* self)
+        {
+            if (g_panel == self)
+                g_panel = 0;
+            o_panelDestroy(self);
         }
 
         OrderCellView* h_cellCreate(OrderCellView* self, MyGUI::Widget* parent)
@@ -533,7 +541,7 @@ namespace js
                 return;
             if (!rootWidget(PANEL))
             {
-                forgetWidgets(); // the game removed all widgets: nothing of ours is left to touch
+                close(); // the game removed the panel: clear away what is left, all of it looked up by name
                 return;
             }
             Character* hero;
@@ -666,7 +674,9 @@ namespace js
         if (!frame || !g_projection)
             return; // no badges could be drawn: no button either
         const bool panel = install(report, "OrdersPanel::update", &OrdersPanel::update, &h_panelUpdate, &o_panelUpdate);
-        g_buttonWanted = panel
+        const bool gone = install(report, "OrdersPanel::~OrdersPanel", &OrdersPanel::_DESTRUCTOR, &h_panelDestroy,
+                                  &o_panelDestroy);
+        g_buttonWanted = panel && gone
             && install(report, "OrderCellView::update", &OrderCellView::update, &h_cellUpdate, &o_cellUpdate);
         if (!g_buttonWanted)
             return;
