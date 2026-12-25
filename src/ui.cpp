@@ -45,6 +45,7 @@ namespace js
         OrdersPanel* g_panel;
 
         const char* const ROW = "JobSources_Job"; // the button in a job row
+        const char* const GAP = "JobSources_Gap"; // on a neighbour of the cross: what the layout left between them
         const char* const PANEL = "JobSources_Panel";
         const char* const TITLE = "JobSources_Title";
         const char* const TAKE_BUTTON = "JobSources_Take";
@@ -528,13 +529,17 @@ namespace js
                 return found->castType<MyGUI::Button>(false);
             // Beside the cross, wherever the layout or a mod of it has put that.
             const MyGUI::IntCoord cross = cell->removeButton->getCoord();
+            for (size_t i = 0; i < parent->getChildCount(); ++i) // before ours is one of them
+            {
+                MyGUI::Widget* other = parent->getChildAt(i);
+                if (other != cell->removeButton)
+                    other->setUserString(GAP, number(cross.left - other->getCoord().right()));
+            }
             MyGUI::Button* button = parent->createWidget<MyGUI::Button>(
                 "Kenshi_Button1", MyGUI::IntCoord(cross.left - cross.width - 1, cross.top, cross.width, cross.height),
                 MyGUI::Align::Right | MyGUI::Align::VStretch, ROW);
             button->setCaption("I/O");
             button->eventMouseButtonClick += MyGUI::newDelegate(onRow);
-            if (cell->orderText && cell->orderText->getParent() == parent)
-                button->setUserString("gap", number(cross.left - cell->orderText->getCoord().right()));
             button->setVisible(false);
             return button;
         }
@@ -586,13 +591,17 @@ namespace js
                 button->setStateSelected(marked);
                 sizeRowButton(cell, button, marked ? "#ffcc33I/O" : "I/O");
             }
-            // Take the room from the job's text, and give it back when there is no button.
-            MyGUI::TextBox* text = cell->orderText;
-            const std::string& gap = button->getUserString("gap");
-            if (text && text->getParent() == button->getParent() && !gap.empty())
+            // The text, and in Dark UI a plate behind it, make room for the button and take it back.
+            MyGUI::Widget* parent = button->getParent();
+            for (size_t i = 0; i < parent->getChildCount(); ++i)
             {
-                const int right = show ? button->getLeft() - 2 : cell->removeButton->getLeft() - atoi(gap.c_str());
-                text->setSize(right - text->getLeft(), text->getHeight());
+                MyGUI::Widget* other = parent->getChildAt(i);
+                const std::string& gap = other->getUserString(GAP);
+                if (gap.empty())
+                    continue;
+                const int right = rowEnd(other->getLeft(), atoi(gap.c_str()), cell->removeButton->getLeft(),
+                                         button->getLeft(), show);
+                other->setSize(right - other->getLeft(), other->getHeight());
             }
         }
 

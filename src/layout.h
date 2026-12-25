@@ -37,4 +37,7 @@ namespace js
     Box captionAbove(const Box& frame, const Size& caption, const Size& screen, const std::vector<Box>& badges);
     // Top, bottom, left and right side of a frame.
     std::vector<Box> frameSides(const Box& frame, int thickness);
+    // Where a neighbour of the cross ends in a job row, its left edge staying. `gap`: what the row's layout left
+    // between it and the cross, negative when it reaches under the cross. `button`: the row shows ours.
+    int rowEnd(int left, int gap, int crossLeft, int buttonLeft, bool button);
 }

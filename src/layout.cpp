@@ -116,4 +116,13 @@ namespace js
         sides.push_back(Box(frame.left + frame.width - thickness, frame.top, thickness, frame.height));
         return sides;
     }
+
+    int rowEnd(int left, int gap, int crossLeft, int buttonLeft, bool button)
+    {
+        const int own = crossLeft - gap; // as the row's layout made it
+        if (!button || own <= buttonLeft || left >= buttonLeft)
+            return own;
+        // Flush against the button what reached under the cross, a hair short of it what stopped before.
+        return std::max(left, buttonLeft - std::max(0, std::min(gap, 2)));
+    }
 }

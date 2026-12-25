@@ -458,6 +458,18 @@ namespace
         const std::vector<Box> sides = frameSides(Box(10, 20, 100, 60), 2);
         check(sides.size() == 4 && is(sides[0], 10, 20, 100, 2) && is(sides[1], 10, 78, 100, 2)
               && is(sides[2], 10, 20, 2, 60) && is(sides[3], 108, 20, 2, 60), "frame: four sides");
+
+        // A job row. Standard layout: the text stops 5 short of the cross at 270; ours is 30 wide, 1 off it.
+        check(rowEnd(10, 5, 270, 239, true) == 237, "row: the text makes room");
+        check(rowEnd(10, 5, 270, 239, false) == 265, "row: and has its own width back");
+        // Dark UI: an unnamed plate reaching 3 under the cross at 254, the text 11 short of it.
+        check(rowEnd(0, -3, 254, 228, true) == 228, "row: Dark UI: the plate ends at the button");
+        check(rowEnd(10, 11, 254, 228, true) == 226, "row: Dark UI: the text ends before it");
+        check(rowEnd(0, -3, 254, 228, false) == 257 && rowEnd(10, 11, 254, 228, false) == 243,
+              "row: a cell reused without a button is as the layout made it");
+        check(rowEnd(0, 50, 270, 239, true) == 220, "row: what stops short of the button is left alone");
+        check(rowEnd(250, -3, 254, 228, true) == 257, "row: what starts beyond the button is left alone");
+        check(rowEnd(238, 5, 270, 239, true) == 238, "row: never narrower than nothing");
     }
 
     void saving()
