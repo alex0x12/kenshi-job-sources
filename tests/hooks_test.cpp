@@ -130,6 +130,7 @@ namespace
         return s.str();
     }
 #include "save_cases.h"
+#include "clicks_cases.h"
 }
 
 int main()
@@ -356,6 +357,7 @@ int main()
     instanceCases();
     jobsCases();
     saveCases();
+    clickCases();
 
     return report("hooks");
 }

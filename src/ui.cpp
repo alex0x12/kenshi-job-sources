@@ -2,6 +2,7 @@
 // The button in the job list, the selection panel, the badges over buildings. Main thread only.
 // Buildings, heroes and jobs are kept as handles and looked up again in every frame.
 #include "ui.h"
+#include "clicks.h"
 #include "jobs.h"
 
 #include <kenshi/gui/OrdersPanel.h>
@@ -26,8 +27,6 @@ namespace js
         typedef OrderCellView* (*CellCreateFn)(OrderCellView*, MyGUI::Widget*);
         typedef void (*CellUpdateFn)(OrderCellView*, const MyGUI::IBDrawItemInfo&, OrderData*);
         typedef void (*MainLoopFn)(GameWorld*, float);
-        typedef void (*SelectFn)(PlayerInterface*, RootObject*, bool);
-        typedef bool (*OrderFn)(PlayerInterface*, Building*, const Ogre::Vector3&, bool);
         typedef bool (*EscFn)(void*);
         typedef void (*PanelUpdateFn)(OrdersPanel*, Character*);
         typedef void (*PanelDestroyFn)(OrdersPanel*);
@@ -35,8 +34,6 @@ namespace js
         CellCreateFn o_cellCreate;
         CellUpdateFn o_cellUpdate;
         MainLoopFn o_mainLoop;
-        SelectFn o_select;
-        OrderFn o_order;
         EscFn o_esc;
         PanelUpdateFn o_panelUpdate;
         PanelDestroyFn o_panelDestroy;
@@ -574,36 +571,19 @@ namespace js
 
         // ---- the world ----
 
-        // In selection mode a click on a building with a badge (either button) marks it instead.
-        bool clickedBadged(RootObject* object)
+        // A click on a building that has a badge toggles its mark.
+        bool clickedBadge(RootObject* object)
         {
-            try
+            for (size_t i = 0; g_mode.active && i < g_mode.badges.size(); ++i)
             {
-                for (size_t i = 0; g_mode.active && object && i < g_mode.badges.size(); ++i)
+                Building* b = g_mode.badges[i].getBuilding();
+                if (b && static_cast<RootObject*>(b) == object)
                 {
-                    Building* b = g_mode.badges[i].getBuilding();
-                    if (b && static_cast<RootObject*>(b) == object)
-                    {
-                        toggleBadge(i);
-                        return true;
-                    }
+                    toggleBadge(i);
+                    return true;
                 }
             }
-            catch (...) { fail("click"); }
             return false;
-        }
-
-        void h_select(PlayerInterface* self, RootObject* object, bool modifier)
-        {
-            if (!clickedBadged(object))
-                o_select(self, object, modifier);
-        }
-
-        bool h_order(PlayerInterface* self, Building* building, const Ogre::Vector3& position, bool interiors)
-        {
-            if (clickedBadged(building))
-                return true;
-            return o_order(self, building, position, interiors);
         }
 
         // EscMenu::openedOtherWindows: true means Escape has been used up and the menu stays shut.
@@ -681,8 +661,7 @@ namespace js
         if (!g_buttonWanted)
             return;
         install(report, "OrderCellView", &OrderCellView::_CONSTRUCTOR, &h_cellCreate, &o_cellCreate);
-        install(report, "selectObject", &PlayerInterface::selectObject, &h_select, &o_select);
-        install(report, "buildingSelected", &PlayerInterface::buildingSelected, &h_order, &o_order);
+        installClicks(report, &clickedBadge);
         const intptr_t esc = findEsc();
         g_escHooked = installAt(report, "escMenu", esc, (void*)&h_esc, (void**)&o_esc);
     }

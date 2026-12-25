@@ -27,9 +27,9 @@ fi
 if [ "$part" = hooks ] || [ "$part" = all ]; then
     mkdir -p hooks
     {
-        msvc $FLAGS /c src\\core.cpp src\\log.cpp src\\ai.cpp src\\jobs.cpp src\\save.cpp src\\saveformat.cpp /Fohooks\\
+        msvc $FLAGS /c src\\core.cpp src\\log.cpp src\\ai.cpp src\\jobs.cpp src\\save.cpp src\\saveformat.cpp src\\clicks.cpp /Fohooks\\
         msvc $FLAGS /c /DKENSHILIB_EXPORT tests\\hooks_test.cpp /Fohooks\\
-        msvc /nologo hooks\\core.obj hooks\\log.obj hooks\\ai.obj hooks\\jobs.obj hooks\\save.obj hooks\\saveformat.obj hooks\\hooks_test.obj /Fehooks.exe \
+        msvc /nologo hooks\\core.obj hooks\\log.obj hooks\\ai.obj hooks\\jobs.obj hooks\\save.obj hooks\\saveformat.obj hooks\\clicks.obj hooks\\hooks_test.obj /Fehooks.exe \
             /link /SUBSYSTEM:CONSOLE /OPT:NOICF /MAP
     } >hooks.log 2>&1 || { grep -E 'error' hooks.log | head -30; exit 1; }
     wine hooks.exe || status=1

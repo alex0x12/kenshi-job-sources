@@ -4,6 +4,8 @@
 #pragma once
 
 #include "../src/plugin.h"
+#include "../src/clicks.h"
+#include <kenshi/PlayerInterface.h>
 #include <kenshi/SaveManager.h>
 #include <kenshi/SaveFileSystem.h>
 
@@ -54,6 +56,7 @@ namespace fake
     TaskData* const NO_DATA = 0;
     int saveCalls, newCalls, executeCalls, saveResult, loadResult, closes;
     bool filesBusy;
+    int orders, selections; // what the game itself did with clicks
 
     template <class F> void* addressOf(F f) { return (void*&)f; }
     template <class F> F hooked(void* target)
@@ -71,6 +74,8 @@ namespace fake
     typedef bool (*GroundFn)(AI*, Item*);
     typedef void (*GoalFn)(AITaskSytem*, Tasker*, float, int);
     typedef bool (*ActionFn)(CharBody*, Tasker*);
+    typedef void (*SelectFn)(PlayerInterface*, RootObject*, bool);
+    typedef bool (*OrderFn)(PlayerInterface*, Building*, const Ogre::Vector3&, bool);
 }
 
 // ---- KenshiLib ----
@@ -87,6 +92,18 @@ KenshiLib::BinaryVersion KenshiLib::GetKenshiVersion() { return BinaryVersion(Bi
 void DebugLog(const std::string&) {}
 void ErrorLog(const std::string&) {}
 void ErrorLog(const char*) {}
+
+// The building under the cursor comes here every frame: an order on the right button's release, a selection on
+// the left one's, nothing while the mouse only hovers.
+void PlayerInterface::selectObject(RootObject*, bool) { ++fake::selections; }
+bool PlayerInterface::buildingSelected(Building* b, const Ogre::Vector3&, bool)
+{
+    if (mRightUp)
+        ++fake::orders;
+    else if (mLeftUp)
+        fake::hooked<fake::SelectFn>(fake::addressOf(&PlayerInterface::selectObject))(this, b, false);
+    return true;
+}
 
 hand::hand() : type((itemType)11), container(0), containerSerial(0), index(0), serial(0) {}
 hand::hand(const hand& h) : type(h.type), container(h.container), containerSerial(h.containerSerial), index(h.index), serial(h.serial) {}
