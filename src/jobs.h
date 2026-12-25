@@ -38,6 +38,8 @@ namespace js
 
     // The object a method is called on, read from its callers in `code`; 0 when there is none or they disagree.
     const void* instanceFor(const unsigned char* code, size_t size, const void* method);
+    // True when the function at `at` begins with `head` (more than 5 bytes), allowing for a hook set before ours.
+    bool startsAs(const unsigned char* at, const unsigned char* head, size_t size);
 
     // Main thread, about once a second: binds heroes read from a save, forgets removed jobs.
     void upkeep(unsigned __int64 nowMs);

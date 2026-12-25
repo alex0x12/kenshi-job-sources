@@ -58,6 +58,26 @@ void callAt(unsigned char* code, int at, int object, int callee)
     *reinterpret_cast<int*>(code + at + 8) = callee - (at + 12);
 }
 
+// The first bytes of a function, with and without another plugin's hook on it.
+void startCases()
+{
+    const unsigned char head[] = { 0x40, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x48, 0xC7 };
+    unsigned char code[sizeof head];
+    memcpy(code, head, sizeof head);
+    check(js::startsAs(code, head, sizeof head), "the function as it is in the exe");
+    code[0] = 0xE9; // AddHook: a jump over the first 5 bytes
+    code[1] = 0x11;
+    code[2] = 0x22;
+    code[3] = 0x33;
+    code[4] = 0x44;
+    check(js::startsAs(code, head, sizeof head), "the same function hooked by another plugin");
+    code[5] = 0x90;
+    check(!js::startsAs(code, head, sizeof head), "a jump followed by other code is not it");
+    memcpy(code, head, sizeof head);
+    code[2] = 0x90;
+    check(!js::startsAs(code, head, sizeof head), "other code without a jump is not it");
+}
+
 void instanceCases()
 {
     unsigned char code[96] = { 0 };

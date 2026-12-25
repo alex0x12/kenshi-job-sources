@@ -620,6 +620,7 @@ namespace js
         }
 
         // Address from Squad Autonomy (github.com/Au2942/KenshiPlugins), checked against the function's first bytes.
+        // That mod hooks the same function; with several hooks on one function all of them run.
         intptr_t findEsc()
         {
             static const unsigned char head[] = {
@@ -630,7 +631,7 @@ namespace js
                 return 0;
             const unsigned char* at = moduleBase()
                 + (version.GetPlatform() == KenshiLib::BinaryVersion::STEAM ? 0x916250 : 0x915970);
-            return memcmp(at, head, sizeof head) == 0 ? reinterpret_cast<intptr_t>(at) : 0;
+            return startsAs(at, head, sizeof head) ? reinterpret_cast<intptr_t>(at) : 0;
         }
     }
 
@@ -663,6 +664,9 @@ namespace js
         install(report, "OrderCellView", &OrderCellView::_CONSTRUCTOR, &h_cellCreate, &o_cellCreate);
         installClicks(report, &clickedBadge);
         const intptr_t esc = findEsc();
-        g_escHooked = installAt(report, "escMenu", esc, (void*)&h_esc, (void**)&o_esc);
+        if (esc)
+            g_escHooked = installAt(report, "escMenu", esc, (void*)&h_esc, (void**)&o_esc);
+        else
+            report += ",escMenu=no address"; // Esc then closes the panel, and the game's menu opens too
     }
 }

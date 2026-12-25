@@ -103,11 +103,11 @@ namespace js
         g_last.clear();
     }
 
-    Line::Line(const char* event, Character* hero)
+    Line::Line(const char* event, Character* hero, bool clock)
     {
         s.setf(std::ios::fixed);
         s.precision(3);
-        s << nowMs() << '\t' << (ou ? ou->getTimeStamp_inGameHours().time : 0.0) << '\t' << GetCurrentThreadId() << '\t'
+        s << nowMs() << '\t' << (clock && ou ? ou->getTimeStamp_inGameHours().time : 0.0) << '\t' << GetCurrentThreadId() << '\t'
           << event << '\t' << (hero ? clean(hero->getName()) : std::string("-")) << '\t'
           << (hero ? hero->getHandle().toString() : std::string("-"));
     }

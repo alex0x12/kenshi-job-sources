@@ -256,6 +256,13 @@ namespace js
         return s.str();
     }
 
+    bool startsAs(const unsigned char* at, const unsigned char* head, size_t size)
+    {
+        // AddHook is MinHook: it writes `jmp rel32` over the first 5 bytes and leaves the rest.
+        const size_t hooked = at[0] == 0xE9 ? 5 : 0;
+        return memcmp(at + hooked, head + hooked, size - hooked) == 0;
+    }
+
     const void* instanceFor(const unsigned char* code, size_t size, const void* method)
     {
         const unsigned char* found = 0;

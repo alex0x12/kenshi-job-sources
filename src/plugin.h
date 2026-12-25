@@ -26,7 +26,8 @@ namespace js
     {
         std::ostringstream s;
     public:
-        Line(const char* event, Character* hero);
+        // `clock` false: without the game time, which cannot be asked for before the game runs.
+        Line(const char* event, Character* hero, bool clock = true);
         template <class T> Line& f(const char* key, const T& value)
         {
             s << '\t' << key << '=' << value;

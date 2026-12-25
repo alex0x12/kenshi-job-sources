@@ -407,6 +407,18 @@ int main()
     check(place(ann, rice, farm) == nearRice, "and the game decides where to put");
     refuse = 0;
 
+    noClock = true; // the game has not started yet
+    fresh();
+    bool thrown = false;
+    try
+    {
+        js::Line("HOOKS", 0, false).f("game", "test").write();
+    }
+    catch (...) { thrown = true; }
+    check(!thrown && count(fresh(), "HOOKS") == 1, "the start line needs no game clock");
+    noClock = false;
+
+    startCases();
     instanceCases();
     jobsCases();
     saveCases();

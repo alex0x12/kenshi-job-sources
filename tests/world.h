@@ -55,7 +55,7 @@ namespace fake
     int sourceSearches, listings, groundChecks;
     TaskData* const NO_DATA = 0;
     int saveCalls, newCalls, executeCalls, saveResult, loadResult, closes;
-    bool filesBusy;
+    bool filesBusy, noClock;
     Item* stash;        // see getResourceSource
     const hand* preset; // what `found` holds before a search, instead of the job's target
     int orders, selections; // what the game itself did with clicks
@@ -156,7 +156,12 @@ void GameWorld::getObjectsWithinSphere(lektor<RootObject*>& out, const Ogre::Vec
 }
 
 TimeOfDay::TimeOfDay(double h) : time(h) {}
-TimeOfDay GameWorld::getTimeStamp_inGameHours() { return TimeOfDay(12.5); }
+TimeOfDay GameWorld::getTimeStamp_inGameHours()
+{
+    if (fake::noClock) // before the game runs
+        throw 1;
+    return TimeOfDay(12.5);
+}
 const hand& RootObjectBase::getHandle() const { return handle; }
 AI* Character::getAI() { return fake::objects[this].ai; }
 bool Character::isPlayerCharacter() const { return fake::objects[this].player; }

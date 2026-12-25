@@ -51,7 +51,7 @@ __declspec(dllexport) void startPlugin()
     try
     {
         KenshiLib::BinaryVersion version = KenshiLib::GetKenshiVersion();
-        js::Line("HOOKS", 0).f("game", version.GetVersion() + ' ' + version.GetPlatformStr()).f("hooks", hooks)
+        js::Line("HOOKS", 0, false).f("game", version.GetVersion() + ' ' + version.GetPlatformStr()).f("hooks", hooks)
             .f("take", js::g_takeRules).f("store", js::g_storeRules).write();
     }
     catch (...) { js::fail("start"); }
