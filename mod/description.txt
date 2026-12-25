@@ -1,0 +1,1 @@
+Choose which buildings a job takes resources from and stores them in. Requires RE_Kenshi.

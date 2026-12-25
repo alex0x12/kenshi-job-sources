@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Job Sources. SPDX-License-Identifier: GPL-3.0-only
-# Offline stand under Wine. Usage: tests/run.sh [core|hooks]  (default: all)
+# Offline stand under Wine. Usage: tests/run.sh [core|hooks|mod]  (default: all)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/tools/msvc-env.sh"
@@ -16,6 +16,10 @@ status=0
 export WINEDLLOVERRIDES="$WINEDLLOVERRIDES;winedbg.exe=d"
 
 part="${1:-all}"
+
+if [ "$part" = mod ] || [ "$part" = all ]; then
+    bash "$ROOT/tests/mod_test.sh" || status=1
+fi
 
 if [ "$part" = core ] || [ "$part" = all ]; then
     msvc $FLAGS src\\core.cpp src\\saveformat.cpp src\\layout.cpp tests\\core_test.cpp /Fecore.exe >core.log 2>&1 \

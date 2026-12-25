@@ -20,10 +20,8 @@ msvc /nologo /W3 /O2 /Oi /Gy /GL /MD /EHa /DNDEBUG /D_WINDLL /DUNICODE /D_UNICOD
 grep -E 'warning' build.log | head -20 || true
 
 cp JobSources.dll "$OUT/"
-cp "$ROOT"/mod/* "$OUT/"
-# An empty mod: file version 17, a 30-byte header without dependencies, no records.
-printf '\x11\0\0\0\x1e\0\0\0\x01\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\x01\0\0\0\0\0\0\0\0\0\x09\0\0\0\0\0\0\0' \
-    >"$OUT/JobSources.mod"
+cp "$ROOT/mod/JobSources.ini" "$ROOT/mod/RE_Kenshi.json" "$OUT/"
+bash "$ROOT/tools/make-mod.sh" "$ROOT/mod/author.txt" "$ROOT/mod/description.txt" "$OUT/JobSources.mod"
 
 echo "Ready: $OUT"
 ls -l "$OUT"
