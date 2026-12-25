@@ -2,6 +2,7 @@
 // The plugin's own objects against the fake game: what each hook does to the game's answer.
 #include "check.h"
 #include "world.h"
+#include "../src/jobs.h"
 
 #include <fstream>
 
@@ -112,6 +113,8 @@ namespace
         hooked<ActionFn>(addressOf(static_cast<bool (CharBody::*)(Tasker*)>(&CharBody::_NV_setCurrentAction)))(
             body, reinterpret_cast<Tasker*>(&t));
     }
+
+#include "jobs_cases.h"
 }
 
 int main()
@@ -330,6 +333,9 @@ int main()
     check(js::g_takeRules && !js::g_storeRules, "without the storage hook the store rule is off");
     check(place(ann, rice, farm) == nearRice, "and the game decides where to put");
     refuse = 0;
+
+    instanceCases();
+    jobsCases();
 
     return report("hooks");
 }

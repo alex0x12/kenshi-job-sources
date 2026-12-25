@@ -23,12 +23,14 @@ namespace fake
         GameData* data;
         Ogre::Vector3 pos;
         Stock stock;
-        bool storage, production, brokenName, player, full, unreachable;
+        bool storage, production, brokenName, player, full, unreachable, destroyed;
+        void* town;
+        void* faction;
         std::vector<StorageBuilding::ConsumptionItem*> inputs;
         GameData* output;
         AI* ai;
         Obj() : data(0), pos(0, 0, 0), storage(false), production(false), brokenName(false), player(false),
-                full(false), unreachable(false), output(0), ai(0) {}
+                full(false), unreachable(false), destroyed(false), town(0), faction(0), output(0), ai(0) {}
     };
     struct Task
     {
@@ -39,6 +41,7 @@ namespace fake
     std::map<const void*, Obj> objects;
     std::map<unsigned, Building*> buildings;
     std::map<unsigned, Item*> items;
+    std::map<unsigned, Character*> characters;
     std::map<const Character*, std::vector<Task*> > jobs;
     std::vector<Building*> local; // what getAllLocalMachines lists
     std::vector<Item*> ground;
@@ -108,6 +111,26 @@ Building* hand::getBuilding() const
     return (int)type == 0 && fake::buildings.count(index) ? fake::buildings[index] : 0;
 }
 Item* hand::getItem() const { return (int)type == 4 && fake::items.count(index) ? fake::items[index] : 0; }
+Character* hand::getCharacter() const
+{
+    return (int)type == 1 && fake::characters.count(index) ? fake::characters[index] : 0;
+}
+TownBase* Building::getTown() const { return static_cast<TownBase*>(fake::objects[this].town); }
+void GameWorld::getObjectsWithinSphere(lektor<RootObject*>& out, const Ogre::Vector3& at, float radius,
+                                       itemType type, int, RootObject* skip)
+{
+    static std::vector<RootObject*> buffer;
+    buffer.clear();
+    for (std::map<unsigned, Building*>::iterator it = fake::buildings.begin(); it != fake::buildings.end(); ++it)
+    {
+        const Ogre::Vector3 p = fake::objects[it->second].pos;
+        if ((int)type == 0 && it->second != skip
+            && (p.x - at.x) * (p.x - at.x) + (p.z - at.z) * (p.z - at.z) <= radius * radius)
+            buffer.push_back(it->second);
+    }
+    out.stuff = buffer.empty() ? 0 : &buffer[0];
+    out.count = out.maxSize = (uint32_t)buffer.size();
+}
 
 TimeOfDay::TimeOfDay(double h) : time(h) {}
 TimeOfDay GameWorld::getTimeStamp_inGameHours() { return TimeOfDay(12.5); }
@@ -257,7 +280,8 @@ namespace fake
     Inventory* vInventory(const void* self) { return reinterpret_cast<Inventory*>(&objects[self].stock); }
     void* vStorage(const void* self) { return objects[self].storage ? const_cast<void*>(self) : 0; }
     void* vProduction(const void* self) { return objects[self].production ? const_cast<void*>(self) : 0; }
-    bool vDestroyed(const void*) { return false; }
+    bool vDestroyed(const void* self) { return objects[self].destroyed; }
+    Faction* vFaction(const void* self) { return static_cast<Faction*>(objects[self].faction); }
     bool vCanHave(const void* self, GameData*) { return !objects[self].full; }
     void vHeld(const void* self, lektor<GameData*>& out, bool)
     {
@@ -283,6 +307,7 @@ namespace fake
         table[0x8 / 8] = (void*)&vName;
         table[0x18 / 8] = (void*)&vData;
         table[0x40 / 8] = (void*)&vPos;
+        table[0x58 / 8] = (void*)&vFaction;
         table[0x160 / 8] = (void*)&vInventory;
         table[0x2F8 / 8] = (void*)&vStorage;
         table[0x330 / 8] = (void*)&vDestroyed;
@@ -375,6 +400,7 @@ namespace fake
         ai->taskSystemAI->me = c;
         objects[c].ai = ai;
         objects[c].player = player;
+        characters[c->handle.index] = c;
         return c;
     }
 

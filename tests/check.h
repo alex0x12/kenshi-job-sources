@@ -8,7 +8,10 @@ inline void check(bool ok, const char* what)
 {
     ok ? ++g_passed : ++g_failed;
     if (!ok)
+    {
         printf("FAIL %s\n", what);
+        fflush(stdout); // a later crash must not swallow it
+    }
 }
 
 inline int report(const char* name)

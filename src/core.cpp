@@ -421,6 +421,9 @@ namespace js
                 const Set part = both(Set(source[i].resources.empty(), source[i].resources), shared);
                 if (part.empty())
                     continue;
+                // The game never carries between buildings of one type: that mark would only stall the job.
+                if (!other.target.record.empty() && source[i].place.record == other.target.record)
+                    continue;
                 Mark copy = source[i];
                 copy.resources = part.any ? Resources() : part.items;
                 put(marks, copy);

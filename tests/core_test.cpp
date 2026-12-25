@@ -285,13 +285,21 @@ namespace
         return i;
     }
 
+    // A mark on a building of another type than the job targets.
+    Mark other(unsigned n, const Resources& r)
+    {
+        Mark m = mark(n, r);
+        m.place.record = "source";
+        return m;
+    }
+
     void applying()
     {
         Store s;
         Job kitchen = job(1, "Ann", 50);
-        s.setMark(kitchen, TAKE, mark(10, res(WATER)), true);
-        s.setMark(job(1, "Ann", 51), TAKE, mark(20, res(WATER)), true); // other water mark, to be replaced
-        s.setMark(job(1, "Ann", 51), TAKE, mark(21, res(VEG)), true);   // other resource, stays
+        s.setMark(kitchen, TAKE, other(10, res(WATER)), true);
+        s.setMark(job(1, "Ann", 51), TAKE, other(20, res(WATER)), true); // other water mark, to be replaced
+        s.setMark(job(1, "Ann", 51), TAKE, other(21, res(VEG)), true);   // other resource, stays
 
         JobInfo current = info(50, false, res(WATER), res(RICE));
         std::vector<JobInfo> others;
@@ -313,7 +321,7 @@ namespace
         check(s.find(ANN, place(50), j) && j.take.size() == 1, "12: the current job is unchanged");
 
         Store st;
-        st.setMark(job(1, "Ann", 50, false, res(RICE)), STORE, mark(30, res()), true); // a box for anything
+        st.setMark(job(1, "Ann", 50, false, res(RICE)), STORE, other(30, res()), true); // a box for anything
         std::vector<JobInfo> farms;
         farms.push_back(info(53, false, res(WATER), res(RICE)));
         farms.push_back(info(54, false, res(WATER), res(IRON)));
@@ -322,6 +330,17 @@ namespace
               "12: a copied mark covers the shared resource only");
         check(j.outputs == res(RICE), "12: the copy knows what that job produces");
         check(!st.find(ANN, place(54), j), "12: another product is untouched");
+
+        // the game never carries between buildings of one type: such a mark would only stall the job
+        Store same;
+        Mark barrel = mark(40, res(WATER));
+        barrel.place.record = "barrel";
+        same.setMark(job(1, "Ann", 50), TAKE, barrel, true);
+        std::vector<JobInfo> tanks;
+        tanks.push_back(info(63, true, res(WATER), res()));
+        tanks[0].target.record = "barrel";
+        same.applyToAll(ANN, TAKE, info(50, false, res(WATER), res(RICE)), tanks);
+        check(!same.find(ANN, tanks[0].target, j), "12: no mark of the target's own type");
     }
 
     void saving()
