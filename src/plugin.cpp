@@ -1,6 +1,7 @@
 // Job Sources. SPDX-License-Identifier: GPL-3.0-only
 // Entry point. The only setting: Log=0 or 1 in JobSources.ini next to the DLL.
 #include "plugin.h"
+#include "save.h"
 #include "ui.h"
 
 #include <fstream>
@@ -44,6 +45,7 @@ __declspec(dllexport) void startPlugin()
 
     std::string hooks;
     js::installAi(hooks);
+    js::installSave(hooks); // after the rules: it turns them off when it cannot work
     js::installUi(hooks);
 
     try

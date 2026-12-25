@@ -3,10 +3,17 @@
 #include "check.h"
 #include "world.h"
 #include "../src/jobs.h"
+#include "../src/save.h"
+#include "../src/saveformat.h"
 
 #include <fstream>
 
 using namespace fake;
+
+namespace js
+{
+    void closeSelection() { ++fake::closes; } // the interface is not part of the stand
+}
 
 namespace
 {
@@ -115,6 +122,14 @@ namespace
     }
 
 #include "jobs_cases.h"
+
+    std::string objectsTag() // a name no earlier run has used
+    {
+        std::ostringstream s;
+        s << GetCurrentProcessId() << '-' << GetTickCount();
+        return s.str();
+    }
+#include "save_cases.h"
 }
 
 int main()
@@ -336,6 +351,7 @@ int main()
 
     instanceCases();
     jobsCases();
+    saveCases();
 
     return report("hooks");
 }

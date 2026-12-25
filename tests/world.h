@@ -4,6 +4,8 @@
 #pragma once
 
 #include "../src/plugin.h"
+#include <kenshi/SaveManager.h>
+#include <kenshi/SaveFileSystem.h>
 
 #include <map>
 #include <new>
@@ -50,6 +52,8 @@ namespace fake
     unsigned nextIndex = 100;
     int sourceSearches, listings, groundChecks;
     TaskData* const NO_DATA = 0;
+    int saveCalls, newCalls, executeCalls, saveResult, loadResult, closes;
+    bool filesBusy;
 
     template <class F> void* addressOf(F f) { return (void*&)f; }
     template <class F> F hooked(void* target)
@@ -152,6 +156,19 @@ TaskMatch::TaskMatch(Tasker* t)
     subject = reinterpret_cast<fake::Task*>(t)->subject;
 }
 TaskType TaskMatch::key() const { return (TaskType)*reinterpret_cast<const int*>(taskData); }
+
+// ---- saving ----
+int SaveManager::saveGame(const std::string&, const std::string&) { ++fake::saveCalls; return fake::saveResult; }
+int SaveManager::loadGame(const std::string&, const std::string&) { return fake::loadResult; }
+int SaveManager::importGame(const std::string&, const std::string&, int) { return 0; }
+void SaveManager::newGame(const std::string&) { ++fake::newCalls; }
+void SaveManager::execute() { ++fake::executeCalls; }
+SaveFileSystem* SaveFileSystem::getSingleton()
+{
+    static char memory[sizeof(SaveFileSystem)];
+    return reinterpret_cast<SaveFileSystem*>(memory);
+}
+bool SaveFileSystem::busy() const { return fake::filesBusy; }
 
 // ---- the game's own searches ----
 void AI::getAllLocalMachines(lektor<Building*>& out, unsigned int)
