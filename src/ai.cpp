@@ -352,22 +352,28 @@ namespace js
             const Jobs jobs = marksOf(hero, list);
             if (jobs.empty())
                 return;
-            const bool takes = goal || task == 92 || task == 247 || task == 113 || task == 284;
             const bool puts = goal || task == 93 || task == 114 || task == 124 || task == 242;
 
             // The job being worked: its target is the subject of the hero's current goal.
             AITaskSytem* tasks = tasksOf(hero);
             Jobs considered;
+            Place current;
+            bool listed = false; // the current goal is a job of the list, with marks or without
             if (tasks)
             {
-                const Place current = placeOf(tasks->currentGoal.subject);
+                current = placeOf(tasks->currentGoal.subject);
                 for (size_t i = 0; i < jobs.size(); ++i)
                     if (samePlace(jobs[i].target, current))
                         considered.push_back(jobs[i]);
+                for (size_t i = 0; i < list.size(); ++i)
+                    listed = listed || samePlace(placeOf(list[i].target), current);
             }
             const bool working = !considered.empty();
             if (!working)
                 considered = jobs;
+            // Busy with a job that has no marks: nothing limits what it takes. Putting away still follows rule 8.
+            const bool unmarked = listed && !working;
+            const bool takes = !unmarked && (goal || task == 92 || task == 247 || task == 113 || task == 284);
 
             std::string dir;
             GameData* what = 0;
@@ -377,7 +383,7 @@ namespace js
             {
                 const Place place = placeOf(b);
                 for (size_t i = 0; i < list.size(); ++i) // going to a job's own target is the job itself
-                    if ((goal || (working && samePlace(placeOf(list[i].target), considered[0].target)))
+                    if ((goal || (listed && samePlace(placeOf(list[i].target), current)))
                         && samePlace(placeOf(list[i].target), place))
                         return;
                 const Facts facts(b);
@@ -410,7 +416,7 @@ namespace js
             }
             else if (Item* item = subject.getItem())
             {
-                if (item->isInInventory)
+                if (item->isInInventory || unmarked)
                     return;
                 GameData* data = item->getGameData();
                 for (size_t k = 0; dir.empty() && k < considered.size(); ++k)

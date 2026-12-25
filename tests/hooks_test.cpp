@@ -363,6 +363,26 @@ int main()
     goal(ann, 87, of(farm2));
     check(count(fresh(), "LEAK") == 0, "a goal that is a job's own target is no leak");
 
+    // busy with a listed job that has no marks: the other jobs' take marks say nothing about it
+    Building* still = machine("Still", 330, record("Still", "22-still"), rice, record("Sake", "5-sake"), 0);
+    job(ann, 87, still);
+    goal(ann, 87, of(still));
+    js::forgetChanges();
+    fresh();
+    action(ann, 92, of(midTank));
+    check(count(fresh(), "LEAK") == 0, "a job without marks takes from anywhere");
+    Item* spill = loose(water);
+    action(ann, 2, of(spill));
+    check(count(fresh(), "LEAK") == 0, "and from the ground");
+    ground.clear();
+    action(ann, 93, of(still));
+    check(count(fresh(), "LEAK") == 0, "filling its own machine is no leak either");
+    action(ann, 93, of(nearRice));
+    log = fresh();
+    check(count(log, "LEAK") == 1 && contains(log, "dir=store"), "8: what it puts away still follows the store marks");
+    local.pop_back();
+    jobs[ann].pop_back();
+
     // ---- faults and missing hooks ----
     objects[farTank].brokenName = true;
     objects[farTank].stock.count[water] = 21; // a new decision, so that it is reported
