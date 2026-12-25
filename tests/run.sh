@@ -18,7 +18,7 @@ export WINEDLLOVERRIDES="$WINEDLLOVERRIDES;winedbg.exe=d"
 part="${1:-all}"
 
 if [ "$part" = core ] || [ "$part" = all ]; then
-    msvc $FLAGS src\\core.cpp src\\saveformat.cpp tests\\core_test.cpp /Fecore.exe >core.log 2>&1 \
+    msvc $FLAGS src\\core.cpp src\\saveformat.cpp src\\layout.cpp tests\\core_test.cpp /Fecore.exe >core.log 2>&1 \
         || { grep -E 'error' core.log | head -30; exit 1; }
     wine core.exe || status=1
 fi

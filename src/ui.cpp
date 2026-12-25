@@ -1,9 +1,11 @@
 // Job Sources. SPDX-License-Identifier: GPL-3.0-only
-// The button in the job list, the selection panel, the badges over buildings. Main thread only.
+// The button in the job list, the selection panel, the badges over buildings, the frame on a job's target.
+// Main thread only.
 // Buildings, heroes and jobs are kept as handles and looked up again in every frame.
 #include "ui.h"
 #include "clicks.h"
 #include "jobs.h"
+#include "layout.h"
 
 #include <kenshi/gui/OrdersPanel.h>
 #include <kenshi/InputHandler.h>
@@ -12,6 +14,8 @@
 
 #include <math.h>
 #include <string.h>
+
+#include <algorithm>
 
 static_assert(offsetof(InputHandler, escape) == 0xE6, "InputHandler::escape");
 static_assert(offsetof(PlayerInterface, selectedCharacter) == 0xF0, "selectedCharacter");
@@ -51,10 +55,14 @@ namespace js
         const char* const TIP = "JobSources_Tip";
         const char* const TIP_TEXT = "JobSources_TipText";
         const char* const MARKED = "#80ff80ON";
-        const int BADGE_W = 34, BADGE_H = 24;
+        const char* const FRAME = "JobSources_Frame"; // and 0..3: the sides around a job's target
+        const char* const LABEL = "JobSources_Label";
+        const char* const LABEL_TEXT = "JobSources_LabelText";
 
+        // As last measured from the badge's text; the frame is never smaller.
+        Size g_badge(34, 24);
         UtilityT* g_projection;
-        bool g_escHooked, g_buttonWanted;
+        bool g_escHooked, g_buttonWanted, g_frameBroken;
         ULONGLONG g_upkept;
 
         struct Row
@@ -78,6 +86,8 @@ namespace js
             ULONGLONG listed;
             Mode() : active(false), closing(false), type(0), side(TAKE), listed(0) {}
         } g_mode;
+
+        ULONGLONG now() { return GetTickCount64(); }
 
         MyGUI::Widget* rootWidget(const std::string& name)
         {
@@ -107,6 +117,33 @@ namespace js
             for (size_t i = 0; i < text.size(); ++i)
                 out += text[i] == '#' ? std::string("##") : std::string(1, text[i]);
             return out;
+        }
+
+        std::string size(int width, int height) { return number(width) + 'x' + number(height); }
+
+        MyGUI::IntSize screen() { return MyGUI::RenderManager::getInstance().getViewSize(); }
+
+        // What a widget needs to show this caption: the text, what its skin keeps around the text, a margin.
+        // The font is the player's setting, so nothing is sized by constants. Leaves the widget screen-sized:
+        // the caller places it.
+        Size needed(MyGUI::TextBox* w, const std::string& caption, int marginX, int marginY)
+        {
+            const MyGUI::IntSize view = screen();
+            w->setCaption(caption);
+            w->setSize(view.width, view.height);
+            const MyGUI::IntCoord region = w->getTextRegion();
+            const MyGUI::IntSize text = w->getTextSize();
+            const int around = region.width > 0 && region.width < view.width ? view.width - region.width : 0;
+            const int above = region.height > 0 && region.height < view.height ? view.height - region.height : 0;
+            return Size(text.width + around + marginX, text.height + above + marginY);
+        }
+
+        // What a skin takes of a container's size before its children start.
+        Size border(MyGUI::Widget* w)
+        {
+            const MyGUI::IntSize outer = w->getSize();
+            const MyGUI::IntCoord client = w->getClientCoord();
+            return Size(std::max(0, outer.width - client.width), std::max(0, outer.height - client.height));
         }
 
         Character* heroOf(const hand& h)
@@ -194,23 +231,56 @@ namespace js
             catch (...) { fail("badge"); }
         }
 
+        // The buttons that fit the job, and everything sized for the text it now shows.
         void updatePanel(const JobView& job)
         {
             MyGUI::Widget* panel = rootWidget(PANEL);
-            if (!panel)
+            MyGUI::Widget* titled = panel ? panel->findWidget(TITLE) : 0;
+            if (!titled)
                 return;
-            if (MyGUI::Widget* w = panel->findWidget(TITLE))
-                w->castType<MyGUI::TextBox>()->setCaption(g_mode.title + (g_mode.note.empty() ? "" : "  -  " + g_mode.note));
-            if (MyGUI::Widget* w = panel->findWidget(TAKE_BUTTON))
+            const char* const names[] = { TAKE_BUTTON, STORE_BUTTON, ALL_BUTTON, CLEAR_BUTTON, DONE_BUTTON };
+            const char* const captions[] = { "Take from", "Store in", "Apply to all jobs with this resource",
+                                             "Clear", "Done" };
+            std::vector<MyGUI::Widget*> shown;
+            std::vector<Size> sizes;
+            for (int i = 0; i < 5; ++i)
             {
-                w->setVisible(job.canTake);
-                w->castType<MyGUI::Button>()->setStateSelected(g_mode.side == TAKE);
+                MyGUI::Widget* w = panel->findWidget(names[i]);
+                if (!w)
+                    continue;
+                MyGUI::Button* b = w->castType<MyGUI::Button>();
+                const bool wanted = i == 0 ? job.canTake : i == 1 ? job.canStore : true;
+                b->setVisible(wanted);
+                if (i < 2)
+                    b->setStateSelected(g_mode.side == (i == 0 ? TAKE : STORE));
+                if (wanted)
+                {
+                    shown.push_back(b);
+                    sizes.push_back(needed(b, captions[i], 16, 4));
+                }
             }
-            if (MyGUI::Widget* w = panel->findWidget(STORE_BUTTON))
-            {
-                w->setVisible(job.canStore);
-                w->castType<MyGUI::Button>()->setStateSelected(g_mode.side == STORE);
-            }
+            MyGUI::TextBox* title = titled->castType<MyGUI::TextBox>();
+            const Size heading = needed(title, g_mode.title + (g_mode.note.empty() ? "" : "  -  " + g_mode.note), 8, 0);
+            const MyGUI::IntSize view = screen();
+            const Size edge = border(panel);
+            const PanelLayout l = layoutPanel(heading, sizes, view.width - edge.width);
+            panel->setCoord((view.width - l.panel.width - edge.width) / 2, 50, l.panel.width + edge.width,
+                            l.panel.height + edge.height);
+            title->setCoord(l.title.left, l.title.top, l.title.width, l.title.height);
+            for (size_t i = 0; i < shown.size(); ++i)
+                shown[i]->setCoord(l.buttons[i].left, l.buttons[i].top, l.buttons[i].width, l.buttons[i].height);
+        }
+
+        // One size for "+" and "ON", so that a badge does not jump when clicked.
+        void sizeBadges()
+        {
+            if (g_mode.pool.empty())
+                return;
+            const Size plus = needed(g_mode.pool[0], "+", 12, 2), on = needed(g_mode.pool[0], MARKED, 12, 2);
+            g_badge.height = std::max(plus.height, on.height);
+            g_badge.width = std::max(std::max(plus.width, on.width), g_badge.height);
+            for (size_t i = 0; i < g_mode.pool.size(); ++i)
+                g_mode.pool[i]->setSize(g_badge.width, g_badge.height);
         }
 
         // Which buildings have a badge, and how each badge looks.
@@ -221,13 +291,15 @@ namespace js
             MyGUI::Gui& gui = MyGUI::Gui::getInstance();
             while (g_mode.pool.size() < buildings.size())
             {
-                MyGUI::Button* b = gui.createWidget<MyGUI::Button>("Kenshi_Button1", MyGUI::IntCoord(0, 0, BADGE_W, BADGE_H),
+                MyGUI::Button* b = gui.createWidget<MyGUI::Button>("Kenshi_Button1",
+                                                                  MyGUI::IntCoord(0, 0, g_badge.width, g_badge.height),
                                                                   MyGUI::Align::Default, "Back",
                                                                   badgeName(g_mode.pool.size()));
                 b->eventMouseButtonClick += MyGUI::newDelegate(onBadge);
                 b->setVisible(false);
                 g_mode.pool.push_back(b);
             }
+            sizeBadges();
             g_mode.badges.clear();
             for (size_t i = 0; i < buildings.size(); ++i)
             {
@@ -242,6 +314,14 @@ namespace js
             updatePanel(job);
         }
 
+        // Are the building's bounds where the building stands, and a building's size?
+        bool bounded(const Ogre::Aabb& box, const Ogre::Vector3& at)
+        {
+            return fabs(box.mCenter.x - at.x) <= 300 && fabs(box.mCenter.z - at.z) <= 300
+                && fabs(box.mCenter.y - at.y) <= 500 && box.mHalfSize.x > 0 && box.mHalfSize.x <= 500
+                && box.mHalfSize.y > 0 && box.mHalfSize.y <= 500 && box.mHalfSize.z > 0 && box.mHalfSize.z <= 500;
+        }
+
         // Above the building's roof.
         Ogre::Vector3 top(Building* b)
         {
@@ -250,9 +330,8 @@ namespace js
             // Copy and set the fields: the game's maths library is not linked, only its inline parts.
             Ogre::Vector3 roof(box.mCenter);
             roof.y += box.mHalfSize.y + 3.0f;
-            if (fabs(roof.x - at.x) > 300 || fabs(roof.z - at.z) > 300 || fabs(roof.y - at.y) > 500)
+            if (!bounded(box, at))
             {
-                // bounds that are not where the building is
                 roof.x = at.x;
                 roof.y = at.y + 30.0f;
                 roof.z = at.z;
@@ -262,7 +341,7 @@ namespace js
 
         void placeBadges()
         {
-            const MyGUI::IntSize view = MyGUI::RenderManager::getInstance().getViewSize();
+            const MyGUI::IntSize view = screen();
             for (size_t i = 0; i < g_mode.badges.size(); ++i)
             {
                 Building* b = g_mode.badges[i].getBuilding();
@@ -270,7 +349,7 @@ namespace js
                 const bool seen = b && g_projection->worldToScreenPX(top(b), x, y) && x >= 0 && y >= 0
                     && x < view.width && y < view.height;
                 if (seen)
-                    g_mode.pool[i]->setPosition((int)x - BADGE_W / 2, (int)y - BADGE_H / 2);
+                    g_mode.pool[i]->setPosition((int)x - g_badge.width / 2, (int)y - g_badge.height / 2);
                 g_mode.pool[i]->setVisible(seen);
             }
         }
@@ -295,7 +374,7 @@ namespace js
                 tip = MyGUI::Gui::getInstance().createWidgetT("Widget", "Kenshi_FloatingPanelSkin",
                                                               MyGUI::IntCoord(0, 0, 100, 40), MyGUI::Align::Default,
                                                               "ToolTip", TIP);
-                tip->createWidget<MyGUI::TextBox>("Kenshi_TextboxStandardText", MyGUI::IntCoord(8, 6, 400, 200),
+                tip->createWidget<MyGUI::TextBox>("Kenshi_TextboxStandardText", MyGUI::IntCoord(8, 6, 100, 40),
                                                   MyGUI::Align::Default, TIP_TEXT);
                 g_mode.tip.clear();
             }
@@ -307,11 +386,12 @@ namespace js
             {
                 MyGUI::TextBox* box = found->castType<MyGUI::TextBox>();
                 box->setTextAlign(MyGUI::Align::Left | MyGUI::Align::Top);
-                box->setSize(400, 200);
+                box->setSize(screen().width, screen().height); // no wrapping while measuring
                 box->setCaption(text);
                 const MyGUI::IntSize size = box->getTextSize();
                 box->setSize(size.width + 4, size.height + 2);
-                tip->setSize(size.width + 20, size.height + 14);
+                const Size edge = border(tip);
+                tip->setSize(size.width + 20 + edge.width, size.height + 14 + edge.height);
                 g_mode.tip = text;
             }
             const MyGUI::IntSize view = MyGUI::RenderManager::getInstance().getViewSize();
@@ -363,29 +443,42 @@ namespace js
             catch (...) { fail("panel"); }
         }
 
-        void panelButton(MyGUI::Widget* panel, const char* name, const char* caption, int left, int width)
+        void panelButton(MyGUI::Widget* panel, const char* name)
         {
-            MyGUI::Button* b = panel->createWidget<MyGUI::Button>("Kenshi_Button1", MyGUI::IntCoord(left, 34, width, 24),
+            MyGUI::Button* b = panel->createWidget<MyGUI::Button>("Kenshi_Button1", MyGUI::IntCoord(0, 0, 100, 24),
                                                                  MyGUI::Align::Default, name);
-            b->setCaption(caption);
             b->eventMouseButtonClick += MyGUI::newDelegate(onPanel);
         }
 
+        // Empty and unplaced: updatePanel captions and lays out.
         void buildPanel()
         {
-            const MyGUI::IntSize view = MyGUI::RenderManager::getInstance().getViewSize();
-            const int width = 650, height = 66;
             MyGUI::Widget* panel = MyGUI::Gui::getInstance().createWidgetT(
-                "Widget", "Kenshi_FloatingPanelSkin", MyGUI::IntCoord((view.width - width) / 2, 50, width, height),
-                MyGUI::Align::Default, "Popup", PANEL);
+                "Widget", "Kenshi_FloatingPanelSkin", MyGUI::IntCoord(0, 50, 600, 80), MyGUI::Align::Default, "Popup",
+                PANEL);
             MyGUI::TextBox* title = panel->createWidget<MyGUI::TextBox>(
-                "Kenshi_TextboxStandardText", MyGUI::IntCoord(10, 6, width - 20, 22), MyGUI::Align::Default, TITLE);
+                "Kenshi_TextboxStandardText", MyGUI::IntCoord(10, 6, 500, 22), MyGUI::Align::Default, TITLE);
             title->setTextAlign(MyGUI::Align::Center);
-            panelButton(panel, TAKE_BUTTON, "Take from", 10, 100);
-            panelButton(panel, STORE_BUTTON, "Store in", 115, 90);
-            panelButton(panel, ALL_BUTTON, "Apply to all jobs with this resource", 215, 290);
-            panelButton(panel, CLEAR_BUTTON, "Clear", 515, 60);
-            panelButton(panel, DONE_BUTTON, "Done", 580, 60);
+            panelButton(panel, TAKE_BUTTON);
+            panelButton(panel, STORE_BUTTON);
+            panelButton(panel, ALL_BUTTON);
+            panelButton(panel, CLEAR_BUTTON);
+            panelButton(panel, DONE_BUTTON);
+        }
+
+        // One line when the panel opens: what the sizes came out to with the player's font.
+        void reportSizes(MyGUI::Widget* row)
+        {
+            MyGUI::Widget* panel = rootWidget(PANEL);
+            MyGUI::Widget* title = panel ? panel->findWidget(TITLE) : 0;
+            if (!title)
+                return;
+            const MyGUI::IntSize view = screen();
+            Line("UI", 0).f("screen", size(view.width, view.height))
+                .f("text", title->castType<MyGUI::TextBox>()->getTextSize().height)
+                .f("panel", size(panel->getWidth(), panel->getHeight()))
+                .f("badge", size(g_badge.width, g_badge.height))
+                .f("row", size(row->getWidth(), row->getHeight())).write();
         }
 
         void onRow(MyGUI::Widget* sender)
@@ -419,6 +512,7 @@ namespace js
                 g_mode.note.clear();
                 buildPanel();
                 relist(hero, job);
+                reportSizes(sender);
             }
             catch (...) { fail("open"); }
         }
@@ -443,6 +537,21 @@ namespace js
                 button->setUserString("gap", number(cross.left - cell->orderText->getCoord().right()));
             button->setVisible(false);
             return button;
+        }
+
+        // As high as the row the game made, as wide as its text in the font of the cross.
+        void sizeRowButton(OrderCellView* cell, MyGUI::Button* button, const std::string& caption)
+        {
+            const MyGUI::IntCoord cross = cell->removeButton->getCoord();
+            // A cross that is only a picture (Dark UI) has no font to share: then that of the row's text.
+            MyGUI::TextBox* model = !cell->removeButton->getCaption().empty() ? cell->removeButton : cell->orderText;
+            if (model && !model->getFontName().empty())
+                button->setFontName(model->getFontName());
+            button->setCaption(caption);
+            if (button->getTextSize().height > cross.height)
+                button->setFontHeight(cross.height);
+            const int width = std::max(cross.width, needed(button, caption, 6, 0).width);
+            button->setCoord(cross.left - width - 1, cross.top, width, cross.height);
         }
 
         // Cells are reused: everything about the button follows the row that is in the cell now.
@@ -475,7 +584,7 @@ namespace js
                 g_rows[button] = row;
                 const bool marked = hasMarks(hero, row.target);
                 button->setStateSelected(marked);
-                button->setCaption(marked ? "#ffcc33I/O" : "I/O");
+                sizeRowButton(cell, button, marked ? "#ffcc33I/O" : "I/O");
             }
             // Take the room from the job's text, and give it back when there is no button.
             MyGUI::TextBox* text = cell->orderText;
@@ -523,19 +632,144 @@ namespace js
             catch (...) { fail("row"); }
         }
 
-        // ---- the frame ----
+        // ---- the frame around a job's target ----
 
-        void tick()
+        std::string sideName(int i) { return FRAME + number(i); }
+
+        // Lines on the lowest layer, so that they lie under the badges; the caption above the game's own panels.
+        // None of them takes the mouse.
+        void ensureFrame()
         {
-            const ULONGLONG now = GetTickCount64();
-            const bool loading = ou->isLoadingFromASaveGame();
-            if (!loading && now - g_upkept >= 1000)
-            {
-                g_upkept = now;
-                upkeep(now);
-            }
-            if (!g_mode.active)
+            if (rootWidget(LABEL))
                 return;
+            MyGUI::Gui& gui = MyGUI::Gui::getInstance();
+            const MyGUI::Colour yellow(1.0f, 0.8f, 0.2f); // #ffcc33, as the lit button
+            for (int i = 0; i < 4; ++i)
+            {
+                destroy(sideName(i));
+                MyGUI::Widget* side = gui.createWidgetT("Widget", "WhiteSkin", MyGUI::IntCoord(0, 0, 2, 2),
+                                                        MyGUI::Align::Default, "Wallpaper", sideName(i));
+                side->setColour(yellow);
+                side->setNeedMouseFocus(false);
+                side->setVisible(false);
+            }
+            MyGUI::Widget* label = gui.createWidgetT("Widget", "Kenshi_FloatingPanelSkin", MyGUI::IntCoord(0, 0, 100, 40),
+                                                     MyGUI::Align::Default, "Window", LABEL);
+            label->setNeedMouseFocus(false);
+            MyGUI::TextBox* text = label->createWidget<MyGUI::TextBox>(
+                "Kenshi_TextboxStandardText", MyGUI::IntCoord(4, 2, 90, 30), MyGUI::Align::Default, LABEL_TEXT);
+            text->setNeedMouseFocus(false);
+            text->setTextColour(yellow);
+            label->setVisible(false);
+        }
+
+        void hideFrame()
+        {
+            for (int i = 0; i < 4; ++i)
+                if (MyGUI::Widget* side = rootWidget(sideName(i)))
+                    side->setVisible(false);
+            if (MyGUI::Widget* label = rootWidget(LABEL))
+                label->setVisible(false);
+        }
+
+        void destroyFrame()
+        {
+            for (int i = 0; i < 4; ++i)
+                destroy(sideName(i));
+            destroy(LABEL);
+        }
+
+        // A projected coordinate, which near the camera can be anything.
+        int pixel(float v) { return !(v > -20000.0f) ? -20000 : v > 20000.0f ? 20000 : (int)v; }
+
+        // The target of the job under the cursor, else of the job the panel is open for.
+        Building* framed()
+        {
+            MyGUI::InputManager* input = MyGUI::InputManager::getInstancePtr();
+            MyGUI::Widget* focus = input ? input->getMouseFocusWidget() : 0;
+            if (focus && focus->getName() == ROW)
+            {
+                std::map<MyGUI::Widget*, Row>::const_iterator it = g_rows.find(focus);
+                JobView job;
+                if (it != g_rows.end() && offered(it->second.type, it->second.target, job))
+                    return it->second.target.getBuilding();
+            }
+            return g_mode.active ? g_mode.target.getBuilding() : 0;
+        }
+
+        void drawFrame(Building* b)
+        {
+            if (!b)
+            {
+                hideFrame();
+                return;
+            }
+            const Ogre::Vector3 at = b->getPosition();
+            const Ogre::Aabb& box = b->getAABB();
+            const bool bounds = bounded(box, at);
+            Ogre::Vector3 middle(box.mCenter);
+            if (!bounds)
+            {
+                middle.x = at.x;
+                middle.y = at.y;
+                middle.z = at.z;
+            }
+            float x = 0, y = 0;
+            if (!g_projection->worldToScreenPX(middle, x, y))
+            {
+                hideFrame(); // behind the camera
+                return;
+            }
+            std::vector<Point> corners;
+            for (int i = 0; bounds && i < 8; ++i)
+            {
+                Ogre::Vector3 corner(box.mCenter);
+                corner.x += (i & 1 ? 1.0f : -1.0f) * box.mHalfSize.x;
+                corner.y += (i & 2 ? 1.0f : -1.0f) * box.mHalfSize.y;
+                corner.z += (i & 4 ? 1.0f : -1.0f) * box.mHalfSize.z;
+                float cx = 0, cy = 0;
+                if (g_projection->worldToScreenPX(corner, cx, cy))
+                    corners.push_back(Point(pixel(cx), pixel(cy)));
+            }
+
+            ensureFrame();
+            MyGUI::Widget* label = rootWidget(LABEL);
+            MyGUI::Widget* found = label ? label->findWidget(LABEL_TEXT) : 0;
+            if (!found)
+                return;
+            // Without usable bounds there is nothing to draw around: the caption alone, over the spot.
+            const Box frame = corners.empty() ? Box(pixel(x), pixel(y), 0, 0) : around(corners, g_badge);
+            const std::vector<Box> sides = frameSides(frame, 2);
+            for (int i = 0; i < 4; ++i)
+                if (MyGUI::Widget* side = rootWidget(sideName(i)))
+                {
+                    side->setCoord(sides[i].left, sides[i].top, sides[i].width, sides[i].height);
+                    side->setVisible(!corners.empty());
+                }
+
+            MyGUI::TextBox* text = found->castType<MyGUI::TextBox>();
+            const Size name = needed(text, plain(b->getName()), 4, 2);
+            const Size edge = border(label);
+            const Size caption(name.width + 8 + edge.width, name.height + 4 + edge.height);
+            std::vector<Box> badges;
+            for (size_t i = 0; g_mode.active && i < g_mode.badges.size(); ++i)
+                if (g_mode.pool[i]->getVisible())
+                {
+                    const MyGUI::IntCoord c = g_mode.pool[i]->getCoord();
+                    badges.push_back(Box(c.left, c.top, c.width, c.height));
+                }
+            const MyGUI::IntSize view = screen();
+            const Box spot = captionAbove(frame, caption, Size(view.width, view.height), badges);
+            label->setCoord(spot.left, spot.top, spot.width, spot.height);
+            text->setCoord(4, 2, name.width, name.height);
+            label->setVisible(true);
+        }
+
+        // ---- every frame ----
+
+        // Keeps the open panel and its badges true to the game, or closes it.
+        void keepMode(bool loading)
+        {
             if (!rootWidget(PANEL))
             {
                 close(); // the game removed the panel: clear away what is left, all of it looked up by name
@@ -552,10 +786,37 @@ namespace js
             }
             if (!job.offers(g_mode.side))
                 g_mode.side = job.canTake ? TAKE : STORE;
-            if (now - g_mode.listed >= 1000)
+            if (now() - g_mode.listed >= 1000)
                 relist(hero, job);
             placeBadges();
             showTip(job);
+        }
+
+        void tick()
+        {
+            const ULONGLONG at = now();
+            const bool loading = ou->isLoadingFromASaveGame();
+            if (!loading && at - g_upkept >= 1000)
+            {
+                g_upkept = at;
+                upkeep(at);
+            }
+            if (!g_buttonWanted)
+                return;
+            if (g_mode.active)
+                keepMode(loading);
+            // After the badges: the caption steps aside from them. A fault in this ornament turns it off alone,
+            // before repeated faults turn the whole mod off.
+            if (!g_frameBroken)
+                try
+                {
+                    drawFrame(!loading && healthy() ? framed() : 0);
+                }
+                catch (...)
+                {
+                    g_frameBroken = true;
+                    fail("frame marker");
+                }
         }
 
         void h_mainLoop(GameWorld* self, float time)
@@ -620,7 +881,7 @@ namespace js
         }
 
         // Address from Squad Autonomy (github.com/Au2942/KenshiPlugins), checked against the function's first bytes.
-        // That mod hooks the same function; with several hooks on one function all of them run.
+        // That mod hooks the same function too, so its jump may be over the first bytes; AddHook chains the two.
         intptr_t findEsc()
         {
             static const unsigned char head[] = {
@@ -640,6 +901,7 @@ namespace js
         try
         {
             close();
+            destroyFrame();
         }
         catch (...) { fail("close"); }
         g_panel = 0; // a load or a new game follows: wait to be shown the panel again

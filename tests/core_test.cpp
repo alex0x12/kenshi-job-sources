@@ -2,6 +2,7 @@
 // The rules of the design (numbered 1-12) and the save file, without the game.
 #include "check.h"
 #include "../src/core.h"
+#include "../src/layout.h"
 #include "../src/saveformat.h"
 
 #include <string.h>
@@ -387,6 +388,78 @@ namespace
         check(!same.find(ANN, tanks[0].target, j), "12: no mark of the target's own type");
     }
 
+    bool overlap(const Box& a, const Box& b)
+    {
+        return a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height
+            && b.top < a.top + a.height;
+    }
+    // Every button inside the panel, under the title, none over another.
+    bool fits(const PanelLayout& l, const std::vector<Size>& buttons)
+    {
+        for (size_t i = 0; i < l.buttons.size(); ++i)
+        {
+            const Box& b = l.buttons[i];
+            if (b.width != buttons[i].width || b.height != buttons[i].height || b.left < 0 || b.top < 0
+                || b.left + b.width > l.panel.width || b.top + b.height > l.panel.height
+                || b.top < l.title.top + l.title.height)
+                return false;
+            for (size_t k = 0; k < i; ++k)
+                if (overlap(b, l.buttons[k]))
+                    return false;
+        }
+        return l.buttons.size() == buttons.size();
+    }
+    bool is(const Box& b, int left, int top, int width, int height)
+    {
+        return b.left == left && b.top == top && b.width == width && b.height == height;
+    }
+
+    void geometry()
+    {
+        std::vector<Size> buttons;
+        buttons.push_back(Size(150, 40));
+        buttons.push_back(Size(130, 40));
+        buttons.push_back(Size(520, 40));
+        buttons.push_back(Size(90, 40));
+        buttons.push_back(Size(90, 40));
+        PanelLayout l = layoutPanel(Size(400, 32), buttons, 1920);
+        check(fits(l, buttons) && l.buttons[4].top == l.buttons[0].top && l.panel.width >= 980
+              && l.panel.width < 1060 && l.title.height == 32, "panel: one row as wide as its buttons");
+        l = layoutPanel(Size(1500, 32), buttons, 1920);
+        check(fits(l, buttons) && l.panel.width >= 1500 && l.title.width >= 1500, "panel: as wide as its title");
+        l = layoutPanel(Size(400, 32), buttons, 800);
+        check(fits(l, buttons) && l.panel.width <= 800 && l.buttons[4].top > l.buttons[0].top,
+              "panel: two rows on a narrow screen");
+
+        const Size screen(1920, 1080);
+        std::vector<Point> corners;
+        corners.push_back(Point(10, 10));
+        corners.push_back(Point(20, 40));
+        check(is(around(corners, Size(8, 8)), 10, 10, 10, 30), "frame: around the corners");
+        check(is(around(corners, Size(40, 30)), -5, 10, 40, 30), "frame: never smaller than a badge");
+
+        const std::vector<Box> none;
+        const Size caption(80, 20);
+        check(is(captionAbove(Box(100, 100, 50, 50), caption, screen, none), 85, 78, 80, 20), "caption: above");
+        check(is(captionAbove(Box(-500, 300, 50, 50), caption, screen, none), 0, 278, 80, 20),
+              "caption: target off the left edge");
+        check(is(captionAbove(Box(100, 2000, 50, 50), caption, screen, none), 85, 1060, 80, 20),
+              "caption: target below the screen");
+        check(is(captionAbove(Box(3000, -90, 50, 50), caption, screen, none), 1840, 0, 80, 20),
+              "caption: target past the top right corner");
+
+        std::vector<Box> badges(1, Box(100, 70, 40, 30));
+        Box c = captionAbove(Box(100, 100, 50, 50), caption, screen, badges);
+        check(!overlap(c, badges[0]) && c.top + c.height <= 70, "caption: steps over a badge");
+        badges.assign(1, Box(100, 0, 40, 25));
+        c = captionAbove(Box(100, 10, 50, 50), caption, screen, badges);
+        check(!overlap(c, badges[0]) && c.top >= 25, "caption: goes under a badge at the top edge");
+
+        const std::vector<Box> sides = frameSides(Box(10, 20, 100, 60), 2);
+        check(sides.size() == 4 && is(sides[0], 10, 20, 100, 2) && is(sides[1], 10, 78, 100, 2)
+              && is(sides[2], 10, 20, 2, 60) && is(sides[3], 108, 20, 2, 60), "frame: four sides");
+    }
+
     void saving()
     {
         Store s;
@@ -502,6 +575,7 @@ int main()
     heroes();
     applying();
     applyingOverAnyMarks();
+    geometry();
     saving();
     threads();
     return report("core");
