@@ -9,13 +9,13 @@ if [ -n "$(git status --porcelain)" ]; then
     exit 1
 fi
 version="$(cat VERSION)"
-mod="$ROOT/dist/JobSources-$version.zip"
-source="$ROOT/dist/JobSources-$version-source.zip"
-stage="$ROOT/build/package"
+stage="$ROOT/build/package" # the archives are made and checked here, then moved to dist/
+mod="$stage/JobSources-$version.zip"
+source="$stage/JobSources-$version-source.zip"
 
+rm -rf "$stage" "$ROOT/dist"
 bash build.sh
-rm -rf "$stage" "$mod" "$source"
-mkdir -p "$stage/JobSources" "$ROOT/dist"
+mkdir -p "$stage/JobSources" "$stage/check" "$ROOT/dist"
 cp build/JobSources/{JobSources.dll,JobSources.ini,JobSources.mod,RE_Kenshi.json} "$stage/JobSources/"
 cp LICENSE "$stage/JobSources/LICENSE.txt"
 (cd "$stage" && zip -qrX "$mod" JobSources) # -X: no user or group ids
@@ -25,12 +25,12 @@ git archive --format=zip --prefix="JobSources-$version/" -o "$source" HEAD
 unzip -q "$mod" -d "$stage/check/mod"
 unzip -q "$source" -d "$stage/check/source"
 if grep -rniaF -e "$(id -un)" -e "$HOME" -e "$ROOT" "$stage/check"; then
-    rm -f "$mod" "$source"
     echo "package.sh: the lines above name this machine or its user; no archives made" >&2
     exit 1
 fi
 
-for archive in "$mod" "$source"; do
+mv "$mod" "$source" "$ROOT/dist/"
+for archive in "$ROOT/dist/"*.zip; do
     echo "== $archive"
     unzip -Z1 "$archive"
     sha256sum "$archive" | cut -d' ' -f1
