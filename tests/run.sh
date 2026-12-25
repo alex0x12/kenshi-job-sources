@@ -14,9 +14,23 @@ FLAGS="/nologo /W3 /O2 /MD /EHa /DNDEBUG /DUNICODE /D_UNICODE"
 status=0
 export WINEDLLOVERRIDES="$WINEDLLOVERRIDES;winedbg.exe=d"
 
-if [ "${1:-core}" = core ]; then
+part="${1:-all}"
+
+if [ "$part" = core ] || [ "$part" = all ]; then
     msvc $FLAGS src\\core.cpp src\\saveformat.cpp tests\\core_test.cpp /Fecore.exe >core.log 2>&1 \
         || { grep -E 'error' core.log | head -30; exit 1; }
     wine core.exe || status=1
+fi
+
+# The plugin's own objects against the fake game: the plugin imports KenshiLib, the stand exports it.
+if [ "$part" = hooks ] || [ "$part" = all ]; then
+    mkdir -p hooks
+    {
+        msvc $FLAGS /c src\\core.cpp src\\log.cpp src\\ai.cpp /Fohooks\\
+        msvc $FLAGS /c /DKENSHILIB_EXPORT tests\\hooks_test.cpp /Fohooks\\
+        msvc /nologo hooks\\core.obj hooks\\log.obj hooks\\ai.obj hooks\\hooks_test.obj /Fehooks.exe \
+            /link /SUBSYSTEM:CONSOLE /OPT:NOICF /MAP
+    } >hooks.log 2>&1 || { grep -E 'error' hooks.log | head -30; exit 1; }
+    wine hooks.exe || status=1
 fi
 exit $status

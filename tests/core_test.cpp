@@ -203,6 +203,11 @@ namespace
     {
         Place a = place(10, "tank"), b = a;
         check(samePlace(a, b), "same building");
+        Place unloaded; // a building that is not loaded: only its handle is known
+        unloaded.id = a.id;
+        check(samePlace(a, unloaded) && samePlace(unloaded, a), "not loaded: the handle alone identifies it");
+        unloaded.id = id(99);
+        check(!samePlace(a, unloaded), "not loaded and another handle: not the same");
         b.record = "box";
         check(!samePlace(a, b), "the handle now points to another record: not the same");
         b = a;

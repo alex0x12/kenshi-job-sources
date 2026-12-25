@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Сверяет смещения виртуальных вызовов в листинге с теми, что зашиты в именах функций vtcheck.cpp.
+# Compares the vtable offsets in the listing with those in the function names of vtcheck.cpp.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/tools/msvc-env.sh"
@@ -12,10 +12,10 @@ python3 -I - vtcheck.asm <<'EOF'
 import re, sys
 asm = open(sys.argv[1], errors="replace").read()
 procs = re.findall(r"^(vt_\w+)_0x([0-9A-F]+)\s+PROC(.*?)^\1_0x\2\s+ENDP", asm, re.M | re.S)
-assert len(procs) == 9, len(procs)
+assert len(procs) == 13, len(procs)
 bad = 0
 for name, want, body in procs:
-    # Первый косвенный переход через таблицу: call/jmp QWORD PTR [reg+N] (N десятичное или hex с h).
+    # The first indirect jump through the table: call/jmp QWORD PTR [reg+N] (N decimal or hex with h).
     m = re.search(r"\b(?:call|jmp|rex_jmp)\s+QWORD PTR \[r\w+(?:\+(\w+))?\]", body)
     got = None
     if m:
@@ -23,6 +23,6 @@ for name, want, body in procs:
         got = int(t[:-1], 16) if t.endswith("H") else int(t)
     ok = got == int(want, 16)
     bad += not ok
-    print(f"{name[3:]:24} ожидалось 0x{int(want, 16):X}, в коде {hex(got) if got is not None else '?'}  {'OK' if ok else 'РАСХОЖДЕНИЕ'}")
+    print(f"{name[3:]:24} expected 0x{int(want, 16):X}, in code {hex(got) if got is not None else '?'}  {'OK' if ok else 'MISMATCH'}")
 sys.exit(1 if bad else 0)
 EOF

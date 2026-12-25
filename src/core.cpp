@@ -141,6 +141,8 @@ namespace js
 
     bool samePlace(const Place& a, const Place& b)
     {
+        if (a.record.empty() || b.record.empty())
+            return a.id == b.id && !a.id.none();
         if (a.record != b.record)
             return false;
         if (a.id == b.id && !a.id.none())
