@@ -405,9 +405,13 @@ namespace js
             for (size_t i = marks.size(); i-- > 0;)
             {
                 Resources& r = marks[i].resources;
-                bool drop = shared.any || r.empty();
+                // An empty list means any resource: narrow it to what this job needs before taking the shared
+                // ones out. A job that needs anything leaves nothing to subtract from.
+                bool drop = shared.any || (r.empty() && theirs.any);
                 if (!drop)
                 {
+                    if (r.empty())
+                        r = theirs.items;
                     for (size_t n = r.size(); n-- > 0;)
                         if (contains(shared.items, r[n]))
                             r.erase(r.begin() + n);

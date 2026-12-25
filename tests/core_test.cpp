@@ -293,6 +293,50 @@ namespace
         return m;
     }
 
+    // What the mark on building n lists; "no mark" when there is none (an empty list means any resource).
+    Resources resourcesOf(const std::vector<Mark>& marks, unsigned n)
+    {
+        for (size_t i = 0; i < marks.size(); ++i)
+            if (marks[i].place.id == id(n))
+                return marks[i].resources;
+        return res("no mark");
+    }
+
+    // Rule 12 replaces the shared resources only, also inside a mark that stands for any resource.
+    void applyingOverAnyMarks()
+    {
+        Job j;
+
+        Store s;
+        s.setMark(job(1, "Ann", 70), TAKE, other(30, res()), true);       // a kitchen: everything from the chest
+        s.setMark(job(1, "Ann", 71), TAKE, other(30, res()), true);       // a job that takes water only
+        s.setMark(job(1, "Ann", 50), TAKE, other(10, res(WATER)), true);  // the farm: water from the collector
+        std::vector<JobInfo> others;
+        others.push_back(info(70, false, res(WATER, VEG), res()));
+        others.push_back(info(71, false, res(WATER), res()));
+        s.applyToAll(ANN, TAKE, info(50, false, res(WATER), res(RICE)), others);
+        check(s.find(ANN, place(70), j) && j.take.size() == 2 && has(j.take, 10) && resourcesOf(j.take, 30) == res(VEG),
+              "12: an any-resource mark keeps what is not shared");
+        check(s.find(ANN, place(71), j) && j.take.size() == 1 && has(j.take, 10),
+              "12: an any-resource mark with nothing left is removed");
+
+        Store same; // the chest is also the farm's water source
+        same.setMark(job(1, "Ann", 70), TAKE, other(30, res()), true);
+        same.setMark(job(1, "Ann", 50), TAKE, other(30, res()), true);
+        same.applyToAll(ANN, TAKE, info(50, false, res(WATER), res(RICE)),
+            std::vector<JobInfo>(1, info(70, false, res(WATER, VEG), res())));
+        check(same.find(ANN, place(70), j) && j.take.size() == 1 && resourcesOf(j.take, 30) == res(VEG, WATER),
+              "12: the copied mark is on the same building: the lists join");
+
+        Store st;
+        st.setMark(job(1, "Ann", 55, false, res(RICE, IRON)), STORE, other(30, res()), true); // a box for anything
+        st.setMark(job(1, "Ann", 50, false, res(RICE)), STORE, other(31, res(RICE)), true);
+        st.applyToAll(ANN, STORE, info(50, false, res(WATER), res(RICE)),
+            std::vector<JobInfo>(1, info(55, false, res(), res(RICE, IRON))));
+        check(st.find(ANN, place(55), j) && j.store.size() == 2 && has(j.store, 31) && resourcesOf(j.store, 30) == res(IRON),
+              "12: an any-resource store mark keeps the other products");
+    }
+
     void applying()
     {
         Store s;
@@ -457,6 +501,7 @@ int main()
     forgetting();
     heroes();
     applying();
+    applyingOverAnyMarks();
     saving();
     threads();
     return report("core");
