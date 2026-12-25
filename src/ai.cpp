@@ -161,6 +161,9 @@ namespace js
             Ctx& c = ctx();
             float score = 0;
             Building* chosen = 0;
+            // The game leaves `found` as it was when it finds nothing: every call starts from the caller's value,
+            // and success is the offered building in `found` with a score (0 on failure).
+            const hand before(found);
             try
             {
                 std::vector<Building*> one;
@@ -172,8 +175,9 @@ namespace js
                 {
                     one.assign(1, plan.buildings[plan.order[k]]);
                     self->resourceSourceCache.erase(item);
+                    found = before;
                     score = o_getSource(self, found, item, skip);
-                    if (!found.isNull())
+                    if (score > 0 && toId(found) == toId(one[0]->getHandle()))
                         chosen = one[0];
                 }
                 if (!chosen)
@@ -181,6 +185,7 @@ namespace js
                     // No marked source will do: let the game say so itself, with nothing to search.
                     one.clear();
                     self->resourceSourceCache.erase(item);
+                    found = before;
                     score = o_getSource(self, found, item, skip);
                 }
                 // The entry is per item for the whole AI update: another job must not inherit this answer.
@@ -189,6 +194,7 @@ namespace js
             catch (...)
             {
                 fail("source search");
+                found = before;
                 return o_getSource(self, found, item, skip);
             }
             try
@@ -196,7 +202,8 @@ namespace js
                 if (chosen)
                     g_store.hold(toId(plan.hero->getHandle()), plan.target, plan.item, toId(chosen->getHandle()));
                 reportSource(plan, item, chosen);
-                if (!found.isNull() && (!chosen || toId(found) != toId(chosen->getHandle())))
+                if (!found.isNull() && toId(found) != toId(before)
+                    && (!chosen || toId(found) != toId(chosen->getHandle())))
                     Line("LEAK", plan.hero).f("how", "search").f("found", found.toString()).f("item", nameOf(item)).write();
             }
             catch (...) { fail("source report"); }

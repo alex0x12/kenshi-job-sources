@@ -75,14 +75,20 @@ namespace
         const hand in = of(target);
         hand out;
         hooked<FindFn>(addressOf(&AI::findResourceSourceForMe))(ai, in, out, false);
-        return out.getBuilding();
+        return out == in ? 0 : out.getBuilding(); // unchanged: the game found nothing
     }
     hand sourceHand(Character* hero, Building* target, GameData* item)
     {
         wanted = item;
         hand out;
         hooked<FindFn>(addressOf(&AI::findResourceSourceForMe))(objects[hero].ai, of(target), out, false);
-        return out;
+        return out == of(target) ? hand() : out;
+    }
+    // The call as the game sees it: the answer in `out` and the score.
+    float search(Character* hero, Building* target, GameData* item, hand& out)
+    {
+        wanted = item;
+        return hooked<FindFn>(addressOf(&AI::findResourceSourceForMe))(objects[hero].ai, of(target), out, false);
     }
     // Where the AI would put `item`, the building `from` being left out.
     Building* place(Character* hero, GameData* item, Building* from)
@@ -214,6 +220,32 @@ int main()
     check(source(ann, farm, water) == nearTank, "4: unreachable, the next marked one");
     objects[farTank].unreachable = false;
 
+    // the game refuses a source without saying so in `found`
+    objects[farTank].unreachable = objects[nearTank].unreachable = true;
+    fresh();
+    hand answer;
+    check(search(ann, farm, water, answer) == 0.0f && answer == of(farm),
+          "4: every marked source refused: the game's own empty answer");
+    std::string refusal = fresh();
+    check(count(refusal, "NONE") == 1 && contains(refusal, "chosen=-") && count(refusal, "LEAK") == 0,
+          "and it is logged as none, not as a leak");
+    objects[farTank].unreachable = objects[nearTank].unreachable = false;
+    const hand stale = of(farTank); // `found` may already hold a marked building, from an earlier search
+    preset = &stale;
+    objects[farTank].unreachable = true;
+    check(search(ann, farm, water, answer) == 1.0f && answer == of(nearTank),
+          "4: a refused source already in `found` is not taken for a success");
+    objects[farTank].unreachable = false;
+    preset = 0;
+
+    // a source the marks do not cover is reported
+    stash = loose(water);
+    fresh();
+    search(ann, farm, water, answer);
+    check(answer == of(stash) && contains(fresh(), "how=search"), "LEAK: the game found something unmarked");
+    stash = 0;
+    ground.clear();
+
     // a stale cache entry of another job must not be answered to a limited search
     objects[ann].ai->resultsCache.resourceSourceCache[water] = of(midTank);
     check(source(ann, farm, water) == farTank, "cache entry removed before a limited search");
@@ -224,6 +256,7 @@ int main()
     check(source(ann, farm, water) == 0, "4: marked sources empty: no source, although another tank is full");
     log = fresh();
     check(count(log, "NONE") == 1 && contains(log, "side=take"), "NONE");
+    check(count(log, "LEAK") == 0, "nothing found is no leak");
     objects[farTank].stock.count[water] = 20;
     objects[nearTank].stock.count[water] = 1;
 

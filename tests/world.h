@@ -56,6 +56,8 @@ namespace fake
     TaskData* const NO_DATA = 0;
     int saveCalls, newCalls, executeCalls, saveResult, loadResult, closes;
     bool filesBusy;
+    Item* stash;        // see getResourceSource
+    const hand* preset; // what `found` holds before a search, instead of the job's target
     int orders, selections; // what the game itself did with clicks
 
     template <class F> void* addressOf(F f) { return (void*&)f; }
@@ -243,6 +245,7 @@ namespace fake
     }
 }
 
+// As the game does (1.0.65, 0x59C570): a failed search leaves `found` as it was, caches "nowhere" and returns 0.
 float AI::AIResultsCacher::getResourceSource(hand& found, GameData* item, StorageBuilding* skip)
 {
     ++fake::sourceSearches;
@@ -250,18 +253,23 @@ float AI::AIResultsCacher::getResourceSource(hand& found, GameData* item, Storag
     if (it != resourceSourceCache.end())
     {
         found = it->second;
-        return 1.0f;
+        return it->second.isNull() ? 0.0f : 1.0f;
     }
-    found.setNull();
-    for (size_t i = 0; i < fake::ground.size() && found.isNull(); ++i)
+    hand best;
+    for (size_t i = 0; i < fake::ground.size() && best.isNull(); ++i)
         if (fake::objects[fake::ground[i]].data == item
             && fake::hooked<fake::GroundFn>(fake::addressOf(&AI::itemOnGroundStealingCheckIsSafe))(ai, fake::ground[i]))
-            found = static_cast<RootObjectBase*>(fake::ground[i])->getHandle();
-    if (found.isNull())
+            best = static_cast<RootObjectBase*>(fake::ground[i])->getHandle();
+    if (best.isNull())
         if (Building* b = fake::nearest(ai, item, skip, true))
-            found = static_cast<RootObjectBase*>(b)->getHandle();
-    resourceSourceCache[item] = found;
-    return found.isNull() ? 0.0f : 1.0f;
+            best = static_cast<RootObjectBase*>(b)->getHandle();
+    if (fake::stash && fake::objects[fake::stash].data == item) // found by a road the mod does not narrow
+        best = static_cast<RootObjectBase*>(fake::stash)->getHandle();
+    resourceSourceCache[item] = best;
+    if (best.isNull())
+        return 0.0f;
+    found = best;
+    return 1.0f;
 }
 
 namespace fake
@@ -271,6 +279,8 @@ namespace fake
 
 float AI::findResourceSourceForMe(const hand& in, hand& out, bool)
 {
+    // The game's caller hands over the job's target in `found` (the session log of 25.12).
+    out = fake::preset ? *fake::preset : in;
     return fake::hooked<fake::GetFn>(fake::addressOf(&AI::AIResultsCacher::getResourceSource))(
         &resultsCache, out, fake::wanted, static_cast<StorageBuilding*>(in.getBuilding()));
 }
