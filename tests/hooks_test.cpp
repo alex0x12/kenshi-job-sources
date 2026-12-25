@@ -137,6 +137,26 @@ namespace
     }
 #include "save_cases.h"
 #include "clicks_cases.h"
+
+    // 42310|42310 in a save: a storage may name one item in two of its lists.
+    void factsCases()
+    {
+        Building* twice = box("Twice", 10, record("Twice", "40-twice"), water, 3);
+        static StorageBuilding::ConsumptionItem* limits[2];
+        limits[0] = slot(water);
+        limits[1] = slot(water);
+        lektor<StorageBuilding::ConsumptionItem*>& many =
+            static_cast<StorageBuilding*>(static_cast<UseableStuff*>(twice))->manyLimitItems;
+        many.stuff = limits;
+        many.count = many.maxSize = 2;
+        objects[twice].alsoHeld.push_back(water);
+        const js::Facts facts(twice);
+        check(facts.inputs.size() == 1, "a storage that names an item twice accepts it once");
+        check(facts.held.size() == 1, "and holds it once");
+        Building* mill = machine("Twice mill", 20, record("Twice mill", "41-mill"), water, rice, 0);
+        objects[mill].inputs.push_back(slot(water));
+        check(js::Facts(mill).inputs.size() == 1, "a recipe that names an input twice takes it once");
+    }
 }
 
 int main()
@@ -423,6 +443,7 @@ int main()
     jobsCases();
     saveCases();
     clickCases();
+    factsCases();
 
     return report("hooks");
 }

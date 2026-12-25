@@ -26,6 +26,7 @@
 #include "core.h"
 
 #include <stddef.h>
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -152,6 +153,13 @@ namespace js
     // lektor has no destructor, so the game's lists are read into one buffer per thread.
     lektor<GameData*>& scratchItems();
 
+    // The game may name one item in two of its lists.
+    inline void once(std::vector<GameData*>& list, GameData* item)
+    {
+        if (std::find(list.begin(), list.end(), item) == list.end())
+            list.push_back(item);
+    }
+
     // What a building gives and takes. Only buildings the AI can use for items have `usable`.
     struct Facts
     {
@@ -169,21 +177,21 @@ namespace js
             {
                 production = true;
                 if (GameData* out = store->getProductionItemData())
-                    outputs.push_back(out);
+                    once(outputs, out);
                 const int n = store->getNumConsumtionItems();
                 for (int i = 0; i < n; ++i)
                 {
                     StorageBuilding::ConsumptionItem* c = store->getConsumtionItems(i);
                     if (c && c->item)
-                        inputs.push_back(c->item);
+                        once(inputs, c->item);
                 }
                 return;
             }
             if (store->productionItem && store->productionItem->item)
-                inputs.push_back(store->productionItem->item);
+                once(inputs, store->productionItem->item);
             for (uint32_t i = 0; i < store->manyLimitItems.size(); ++i)
                 if (store->manyLimitItems.stuff[i] && store->manyLimitItems.stuff[i]->item)
-                    inputs.push_back(store->manyLimitItems.stuff[i]->item);
+                    once(inputs, store->manyLimitItems.stuff[i]->item);
             if (inputs.empty())
             {
                 anyInput = true;
@@ -195,7 +203,7 @@ namespace js
             store->getItemsWeWantRidOf(rid, false);
             for (uint32_t i = 0; i < rid.size(); ++i)
                 if (rid.stuff[i])
-                    held.push_back(rid.stuff[i]);
+                    once(held, rid.stuff[i]);
         }
 
         static bool in(const std::vector<GameData*>& list, GameData* item)

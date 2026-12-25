@@ -31,6 +31,7 @@ namespace fake
         void* town;
         void* faction;
         std::vector<StorageBuilding::ConsumptionItem*> inputs;
+        std::vector<GameData*> alsoHeld; // named again by getItemsWeWantRidOf
         GameData* output;
         AI* ai;
         Obj() : data(0), pos(0, 0, 0), storage(false), production(false), brokenName(false), player(false),
@@ -340,6 +341,8 @@ namespace fake
              it != objects[self].stock.count.end(); ++it)
             if (it->second > 0)
                 buffer[n++] = it->first;
+        for (size_t i = 0; i < objects[self].alsoHeld.size(); ++i)
+            buffer[n++] = objects[self].alsoHeld[i];
         out.stuff = buffer;
         out.count = n;
         out.maxSize = 64;
