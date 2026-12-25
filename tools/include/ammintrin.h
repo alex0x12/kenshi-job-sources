@@ -1,2 +1,3 @@
-/* Заглушка: в обновлении компилятора KB2519277 нет ammintrin.h, а intrin.h его подключает.
-   Интринсики AMD (FMA4, XOP), которые он объявляет, здесь не используются. */
+/* Job Sources. SPDX-License-Identifier: GPL-3.0-only
+   A stub: the compiler update KB2519277 ships no ammintrin.h although its intrin.h includes it.
+   The AMD intrinsics it declares (FMA4, XOP) are not used here. */

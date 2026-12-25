@@ -257,6 +257,10 @@ int main()
     check(source(ann, bigTank, water) == midTank, "2: hauling to a storage takes from the marked one");
     check(source(ann, bigTank, veg) == 0, "2: and nothing else from anywhere");
 
+    goal(ann, 93, of(farm)); // a one-off "fill" order on the target of a job in the list
+    check(source(ann, farm, water) == farTank, "11: a one-off order on a job's target obeys the marks");
+    cacheClear(ann);
+
     // one job removed: its marks stop acting at once
     std::vector<Task*> kept = jobs[ann];
     jobs[ann].erase(jobs[ann].begin());

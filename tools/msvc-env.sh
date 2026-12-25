@@ -1,3 +1,4 @@
+# Job Sources. SPDX-License-Identifier: GPL-3.0-only
 # Visual C++ 2010 SP1 x64 (cl 16.00.40219) under Wine. Sourced from bash; ROOT must be set.
 source "$ROOT/tools/wine-env.sh"
 TC="$EXT/toolchain"

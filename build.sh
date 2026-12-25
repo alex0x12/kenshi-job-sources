@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Job Sources. SPDX-License-Identifier: GPL-3.0-only
 # One command: from src/ and mod/ to the ready mod folder build/JobSources/.
 # The compiler and dependencies are found by tools/wine-env.sh (toolchain/, deps/ or KENSHI_BUILD_ROOT).
 set -euo pipefail

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Job Sources. SPDX-License-Identifier: GPL-3.0-only
 # Compares the vtable offsets in the listing with those in the function names of vtcheck.cpp.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

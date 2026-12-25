@@ -1,3 +1,4 @@
+# Job Sources. SPDX-License-Identifier: GPL-3.0-only
 # Wine environment for the compiler: its own prefix inside the toolchain, no windows, nothing left in the system.
 # Sourced from bash; ROOT (this repository) must be set.
 # toolchain/ and deps/ are not part of the repository: symlinks in ROOT, or KENSHI_BUILD_ROOT holding both.

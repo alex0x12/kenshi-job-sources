@@ -1,6 +1,7 @@
-"""Каждый импорт DLL должен существовать среди экспортов DLL из папки игры.
+# Job Sources. SPDX-License-Identifier: GPL-3.0-only
+"""Every import of the DLL must exist among the exports of the DLLs in the game folder.
 
-Использование: python3 -I check_imports.py PLUGIN.dll GAME_DIR   (ничего не запускает, только читает)
+Usage: python3 -I check_imports.py PLUGIN.dll GAME_DIR   (runs nothing, only reads)
 """
 import os
 import re

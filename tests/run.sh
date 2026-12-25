@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Job Sources. SPDX-License-Identifier: GPL-3.0-only
 # Offline stand under Wine. Usage: tests/run.sh [core|hooks]  (default: all)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
