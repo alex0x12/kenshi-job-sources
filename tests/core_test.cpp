@@ -1,0 +1,439 @@
+// Job Sources. SPDX-License-Identifier: GPL-3.0-only
+// The rules of the design (numbered 1-12) and the save file, without the game.
+#include "check.h"
+#include "../src/core.h"
+#include "../src/saveformat.h"
+
+#include <string.h>
+
+using namespace js;
+
+namespace
+{
+    const std::string WATER = "1-base", RICE = "2-base", VEG = "3-base", IRON = "4-base";
+
+    Id id(unsigned n) { return Id(3, 100, 1, n, 7); }
+
+    Place place(unsigned n, const char* record = "tank")
+    {
+        Place p;
+        p.id = id(n);
+        p.record = record;
+        p.x = (float)n * 10;
+        p.y = 1;
+        p.z = -5;
+        return p;
+    }
+
+    Resources res() { return Resources(); }
+    Resources res(const std::string& a) { return Resources(1, a); }
+    Resources res(const std::string& a, const std::string& b)
+    {
+        Resources r = res(a);
+        r.push_back(b);
+        return r;
+    }
+
+    Mark mark(unsigned n, const Resources& r)
+    {
+        Mark m;
+        m.place = place(n);
+        m.resources = r;
+        return m;
+    }
+
+    Job job(unsigned hero, const char* name, unsigned target, bool storage = false, const Resources& outputs = Resources())
+    {
+        Job j;
+        j.hero = id(hero);
+        j.heroName = name;
+        j.bound = true;
+        j.target = place(target);
+        j.storageTarget = storage;
+        j.outputs = outputs;
+        return j;
+    }
+
+    const Id ANN = id(1), BOB = id(2);
+
+    bool has(const std::vector<Mark>& marks, unsigned n)
+    {
+        for (size_t i = 0; i < marks.size(); ++i)
+            if (marks[i].place.id == id(n))
+                return true;
+        return false;
+    }
+
+    bool take(Store& s, const Id& hero, const char* name, unsigned target, const std::string& item, std::vector<Mark>& out)
+    {
+        out.clear();
+        return takeLimit(s.jobsOf(hero, name), place(target), item, out);
+    }
+
+    // subject 0: the search leaves nothing out.
+    bool put(const Jobs& jobs, unsigned subject, bool own, bool destination, const std::string& item, std::vector<Mark>& out)
+    {
+        out.clear();
+        Place p = place(subject);
+        StoreAsk ask;
+        ask.subject = subject ? &p : 0;
+        ask.ownMachine = own;
+        ask.destination = destination;
+        return storeLimit(jobs, ask, item, out);
+    }
+
+    void rules()
+    {
+        std::vector<Mark> m;
+
+        { // 9: nothing marked, nothing limited
+            Store s;
+            check(!take(s, ANN, "Ann", 50, WATER, m), "9: no marks, take not limited");
+            check(!put(s.jobsOf(ANN, "Ann"), 50, true, true, RICE, m), "9: no marks, store not limited");
+            check(s.all().empty(), "9: empty store has no records");
+        }
+        { // 1: the setting belongs to hero and target
+            Store s;
+            s.setMark(job(1, "Ann", 50), TAKE, mark(10, res(WATER)), true);
+            s.setMark(job(2, "Bob", 50), TAKE, mark(11, res(WATER)), true);
+            check(take(s, ANN, "Ann", 50, WATER, m) && m.size() == 1 && has(m, 10), "1: Ann gets her own box");
+            check(take(s, BOB, "Bob", 50, WATER, m) && m.size() == 1 && has(m, 11), "1: Bob gets his own box");
+            check(!take(s, ANN, "Ann", 51, WATER, m), "1: another target of the same hero is not limited");
+        }
+        { // 2: a machine target limits only what the marked buildings give
+            Store s;
+            s.setMark(job(1, "Ann", 50), TAKE, mark(10, res(WATER)), true);
+            check(take(s, ANN, "Ann", 50, WATER, m) && m.size() == 1, "2: kitchen, water is limited");
+            check(!take(s, ANN, "Ann", 50, VEG, m), "2: kitchen, vegetables are as in the game");
+            s.setMark(job(1, "Ann", 50), TAKE, mark(11, res()), true);
+            check(take(s, ANN, "Ann", 50, VEG, m) && m.size() == 1 && has(m, 11), "2: a box that takes anything gives anything");
+            check(take(s, ANN, "Ann", 50, WATER, m) && m.size() == 2, "2: both marked sources give water");
+        }
+        { // 2: a storage target takes only from the marked ones
+            Store s;
+            s.setMark(job(1, "Ann", 60, true), TAKE, mark(10, res(WATER)), true);
+            check(take(s, ANN, "Ann", 60, WATER, m) && m.size() == 1, "2: storage target, marked item");
+            check(take(s, ANN, "Ann", 60, VEG, m) && m.empty(), "2: storage target, anything else has no source");
+        }
+        { // toggling
+            Store s;
+            s.setMark(job(1, "Ann", 50), TAKE, mark(10, res(WATER)), true);
+            s.setMark(job(1, "Ann", 50), TAKE, mark(10, res(WATER)), true);
+            Job j;
+            check(s.find(ANN, place(50), j) && j.take.size() == 1, "a building is marked once");
+            s.setMark(job(1, "Ann", 50), TAKE, mark(10, res(WATER)), false);
+            check(!s.find(ANN, place(50), j) && s.all().empty(), "a job without marks has no record");
+            s.setMark(job(1, "Ann", 50), TAKE, mark(10, res(WATER)), true);
+            s.setMark(job(1, "Ann", 50), STORE, mark(11, res(RICE)), true);
+            s.clearMarks(ANN, place(50), TAKE);
+            check(s.find(ANN, place(50), j) && j.take.empty() && j.store.size() == 1, "Clear removes one side only");
+        }
+    }
+
+    void storing()
+    {
+        std::vector<Mark> m;
+        Store s;
+        Job farm = job(1, "Ann", 50, false, res(RICE));   // machine with marks
+        Job other = job(1, "Ann", 70, false, res(RICE));  // same product, other marks
+        Job mine = job(1, "Ann", 80, false, res(IRON));   // other product
+        s.setMark(farm, STORE, mark(10, res()), true);
+        s.setMark(mine, STORE, mark(12, res()), true);
+        Jobs live = s.jobsOf(ANN, "Ann");
+
+        check(put(live, 50, true, true, RICE, m) && m.size() == 1 && has(m, 10), "6: output of the farm goes to its own marks");
+        check(put(live, 50, true, false, RICE, m) && has(m, 10) && m.size() == 1,
+              "7: asking whether the output can be carried also sees only the marks");
+        check(put(live, 90, true, true, RICE, m) && m.size() == 1 && has(m, 10),
+              "8: an unmarked farm of the same product uses the marked job's places");
+        check(put(live, 90, true, false, RICE, m) && has(m, 10), "8: and so does the check before carrying");
+        check(put(live, 0, false, true, RICE, m) && m.size() == 1 && has(m, 10), "8: ditching rice goes to the rice marks");
+        check(put(live, 0, false, true, IRON, m) && m.size() == 1 && has(m, 12), "8: ditching iron goes to the iron marks");
+        check(put(live, 0, false, false, RICE, m), "8: ditch check without a subject is limited too");
+        check(!put(live, 0, false, true, WATER, m), "8: an item no job produces is not limited");
+
+        check(!put(live, 30, false, false, RICE, m),
+              "a fetch from somebody else's building is not limited: its place is the job target");
+        check(put(live, 30, false, true, RICE, m), "but choosing a destination is");
+
+        s.setMark(other, STORE, mark(11, res()), true);
+        live = s.jobsOf(ANN, "Ann");
+        check(put(live, 50, true, true, RICE, m) && m.size() == 1 && has(m, 10), "6: own marks win over the other job's");
+        check(put(live, 90, true, true, RICE, m) && m.size() == 2, "8: an unmarked job takes the marks of all");
+
+        Jobs gone = liveJobs(live, std::vector<Place>(1, place(70)));
+        check(gone.size() == 1 && put(gone, 0, false, true, RICE, m) && m.size() == 1 && has(m, 11),
+              "10: marks act only while the hero has a job with that target");
+
+        Store bench;
+        bench.setMark(job(1, "Ann", 55), STORE, mark(13, res()), true); // outputs unknown
+        Jobs b = bench.jobsOf(ANN, "Ann");
+        check(put(b, 55, true, true, WATER, m) && has(m, 13), "unknown product: the job's marks apply to its own output");
+        check(!put(b, 0, false, true, WATER, m), "unknown product: they are not borrowed by others");
+    }
+
+    int first(const std::vector<size_t>& o) { return o.empty() ? -1 : (int)o[0]; }
+
+    void choosing()
+    {
+        int c1[] = { 3, 20, 0, 11 };
+        std::vector<int> counts(c1, c1 + 4);
+        std::vector<size_t> o = order(counts, -1);
+        check(o.size() == 3 && o[0] == 1 && o[1] == 3 && o[2] == 0, "3: fullest first, empty ones dropped");
+        o = order(counts, 3);
+        check(o.size() == 3 && o[0] == 3 && o[1] == 1, "3: held while it has at least half of the fullest");
+        counts[3] = 9;
+        o = order(counts, 3);
+        check(first(o) == 1, "3: released below half");
+        counts[3] = 10;
+        check(first(order(counts, 3)) == 3, "3: exactly half still holds");
+        check(order(std::vector<int>(2, 0), 1).empty(), "4: nothing anywhere, no source");
+
+        Store s;
+        check(s.heldSource(ANN, place(50), WATER).none(), "3: nothing held at first");
+        s.hold(ANN, place(50), WATER, id(10));
+        check(s.heldSource(ANN, place(50), WATER) == id(10), "3: held per hero, target and item");
+        check(s.heldSource(ANN, place(51), WATER).none() && s.heldSource(ANN, place(50), RICE).none()
+              && s.heldSource(BOB, place(50), WATER).none(), "3: and only for that triple");
+        s.reset();
+        check(s.heldSource(ANN, place(50), WATER).none(), "new game forgets the held source");
+    }
+
+    void places()
+    {
+        Place a = place(10, "tank"), b = a;
+        check(samePlace(a, b), "same building");
+        b.record = "box";
+        check(!samePlace(a, b), "the handle now points to another record: not the same");
+        b = a;
+        b.id = id(99);
+        check(samePlace(a, b), "another handle, same record and position: the same (after import)");
+        b.x += 30;
+        check(!samePlace(a, b), "another handle and position: not the same");
+        std::vector<Mark> marks(1, mark(10, res(WATER)));
+        check(marked(marks, place(10)) && !marked(marks, place(11)), "4: a demolished mark matches no candidate");
+    }
+
+    void forgetting()
+    {
+        Absences a;
+        check(!a.gone("j", true, 0), "10: present");
+        check(!a.gone("j", false, 1000), "10: first miss");
+        check(!a.gone("j", false, 1500), "10: second miss too soon");
+        check(a.gone("j", false, 2100), "10: missed twice a second apart: forget");
+        check(!a.gone("k", false, 0), "10: first miss of another");
+        check(!a.gone("k", true, 1200), "10: it came back (reorder)");
+        check(!a.gone("k", false, 2000), "10: so the count starts over");
+
+        Store s;
+        s.setMark(job(1, "Ann", 50), TAKE, mark(10, res(WATER)), true);
+        s.forget(ANN, place(50));
+        check(s.all().empty(), "10: forgotten");
+    }
+
+    Member member(unsigned n, const char* name)
+    {
+        Member m;
+        m.id = id(n);
+        m.name = name;
+        return m;
+    }
+
+    void heroes()
+    {
+        std::vector<Member> squad;
+        squad.push_back(member(1, "Ann"));
+        squad.push_back(member(2, "Bob"));
+        check(findHero(id(1), "Ann", false, squad) == 0, "hero by handle and name");
+        check(findHero(id(9), "Bob", false, squad) == 1, "handle leads nowhere: the one with that name");
+        check(findHero(id(1), "Bob", false, squad) == 1, "handle leads to somebody else: by name");
+        squad.push_back(member(3, "Bob"));
+        check(findHero(id(9), "Bob", false, squad) == -1, "two with that name: the marks wait");
+        check(findHero(id(2), "Bob", false, squad) == 1, "handle and name still identify among namesakes");
+        check(findHero(id(9), "Eve", false, squad) == -1, "nobody: the marks wait");
+        check(findHero(id(1), "Old name", false, squad) == -1, "fresh from a save, a handle alone is not trusted");
+        check(findHero(id(1), "Old name", true, squad) == 0, "a hero already recognised was renamed");
+
+        Store s;
+        Job j = job(1, "Ann", 50);
+        s.setMark(j, TAKE, mark(10, res(WATER)), true);
+        Jobs loaded = s.all();
+        check(loaded.size() == 1, "one record");
+        if (loaded.empty())
+            return;
+        loaded[0].bound = false;
+        s.replace(loaded);
+        check(s.jobsOf(ANN, "Imposter").empty(), "an unrecognised record does not act on another name");
+        check(s.jobsOf(ANN, "Ann").size() == 1, "the AI thread recognises handle and name at once");
+        s.rebind(ANN, "Ann", BOB, "Ann");
+        check(s.jobsOf(ANN, "Ann").empty() && s.jobsOf(BOB, "Ann").size() == 1, "rebound to the new handle");
+    }
+
+    JobInfo info(unsigned target, bool storage, const Resources& inputs, const Resources& outputs, bool any = false)
+    {
+        JobInfo i;
+        i.target = place(target);
+        i.storageTarget = storage;
+        i.inputs = inputs;
+        i.outputs = outputs;
+        i.anyInput = any;
+        return i;
+    }
+
+    void applying()
+    {
+        Store s;
+        Job kitchen = job(1, "Ann", 50);
+        s.setMark(kitchen, TAKE, mark(10, res(WATER)), true);
+        s.setMark(job(1, "Ann", 51), TAKE, mark(20, res(WATER)), true); // other water mark, to be replaced
+        s.setMark(job(1, "Ann", 51), TAKE, mark(21, res(VEG)), true);   // other resource, stays
+
+        JobInfo current = info(50, false, res(WATER), res(RICE));
+        std::vector<JobInfo> others;
+        others.push_back(info(51, false, res(WATER, VEG), res()));
+        others.push_back(info(52, false, res(IRON), res()));                 // no shared resource
+        others.push_back(info(60, true, res(WATER), res()));                 // water tank
+        others.push_back(info(61, true, res(WATER, VEG), res()));            // takes other things too
+        others.push_back(info(62, true, res(), res(), true));                // takes everything
+        others.push_back(current);                                           // itself
+        s.applyToAll(ANN, TAKE, current, others);
+
+        Job j;
+        check(s.find(ANN, place(51), j) && has(j.take, 10) && has(j.take, 21) && !has(j.take, 20) && j.take.size() == 2,
+              "12: the shared resource is replaced, the rest stays");
+        check(!s.find(ANN, place(52), j), "12: a job without that resource is untouched");
+        check(s.find(ANN, place(60), j) && has(j.take, 10) && j.storageTarget, "12: a tank of that resource follows");
+        check(!s.find(ANN, place(61), j) && !s.find(ANN, place(62), j),
+              "12: a storage that accepts other resources is skipped");
+        check(s.find(ANN, place(50), j) && j.take.size() == 1, "12: the current job is unchanged");
+
+        Store st;
+        st.setMark(job(1, "Ann", 50, false, res(RICE)), STORE, mark(30, res()), true); // a box for anything
+        std::vector<JobInfo> farms;
+        farms.push_back(info(53, false, res(WATER), res(RICE)));
+        farms.push_back(info(54, false, res(WATER), res(IRON)));
+        st.applyToAll(ANN, STORE, info(50, false, res(WATER), res(RICE)), farms);
+        check(st.find(ANN, place(53), j) && has(j.store, 30) && j.store[0].resources == res(RICE),
+              "12: a copied mark covers the shared resource only");
+        check(j.outputs == res(RICE), "12: the copy knows what that job produces");
+        check(!st.find(ANN, place(54), j), "12: another product is untouched");
+    }
+
+    void saving()
+    {
+        Store s;
+        Job j = job(1, "\xd0\x90\xd0\xbd\xd1\x8f\tT", 50, true, res(RICE, VEG)); // Russian name with a tab
+        j.target.record = "13667-Better Storage, System.mod";
+        j.target.x = -71852.5f;
+        s.setMark(j, TAKE, mark(10, res(WATER)), true);
+        s.setMark(j, TAKE, mark(11, res()), true);
+        s.setMark(j, STORE, mark(12, res("5-a,b.mod", RICE)), true);
+        std::string text = serialize(s.all());
+        check(text.compare(0, 13, "JobSources 1\n") == 0, "version line");
+
+        Jobs back;
+        check(parse(text, back) == 0 && back.size() == 1, "round trip");
+        if (back.size() != 1)
+            return;
+        const Job& b = back[0];
+        check(b.hero == j.hero && b.heroName == j.heroName && !b.bound, "hero, name and not yet bound");
+        check(b.target.id == j.target.id && b.target.record == j.target.record && b.target.x == j.target.x
+              && b.storageTarget && b.outputs == j.outputs, "target and facts");
+        check(b.take.size() == 2 && b.store.size() == 1 && b.take[0].resources == res(WATER)
+              && b.take[1].resources.empty() && b.store[0].resources == res("5-a,b.mod", RICE)
+              && b.take[0].place.id == id(10) && b.take[0].place.record == "tank" && b.take[0].place.z == -5,
+              "marks");
+
+        std::string broken = text;
+        size_t at = broken.find('\n') + 1;
+        broken.insert(at, "take\t3-100-1-77-7\ttank\t0\t0\t0\t\n"   // a mark before any job
+                          "garbage\n"
+                          "job\tbroken\n"
+                          "store\t3-100-1-77-7\ttank\t0\t0\t0\t\n"); // belongs to the broken job
+        back.clear();
+        check(parse(broken, back) == 4 && back.size() == 1 && back[0].take.size() == 2, "broken lines are skipped");
+        back.clear();
+        check(parse("", back) == 0 && back.empty(), "empty file");
+        check(parse("JobSources 9\njob\n", back) > 0 && back.empty(), "another version is not read");
+        back.clear();
+        std::string crlf;
+        for (size_t i = 0; i < text.size(); ++i)
+            crlf += text[i] == '\n' ? std::string("\r\n") : std::string(1, text[i]);
+        check(parse(crlf, back) == 0 && back.size() == 1 && back[0].take.size() == 2, "windows line ends");
+
+        wchar_t temp[MAX_PATH];
+        GetTempPathW(MAX_PATH, temp);
+        std::wstring dir = std::wstring(temp) + L"js-\x0441\x0435\x0439\x0432"; // a Russian folder
+        CreateDirectoryW(dir.c_str(), 0);
+        int bytes = WideCharToMultiByte(CP_UTF8, 0, temp, -1, 0, 0, 0, 0);
+        std::string location(bytes - 1, '\0');
+        WideCharToMultiByte(CP_UTF8, 0, temp, -1, &location[0], bytes - 1, 0, 0);
+        std::wstring path = savePath(location, "js-\xd1\x81\xd0\xb5\xd0\xb9\xd0\xb2");
+        check(path == dir + L"\\JobSources.txt", "save path from UTF-8");
+        check(savePath("C:\\s", "a") == L"C:\\s\\a\\JobSources.txt" && savePath("C:\\s\\", "a") == L"C:\\s\\a\\JobSources.txt",
+              "separator added when missing");
+
+        removeFile(path);
+        std::string read = "x";
+        check(!readFile(path, read), "no file yet");
+        check(writeFile(path, "one") && writeFile(path, text) && readFile(path, read) && read == text,
+              "written to a Russian folder, replaced");
+        check(GetFileAttributesW((path + L".tmp").c_str()) == INVALID_FILE_ATTRIBUTES, "no temporary file left");
+        check(removeFile(path) && !readFile(path, read) && removeFile(path), "removed, and removing nothing is fine");
+        check(!writeFile(dir + L"\\none\\JobSources.txt", "x"), "a folder that is not there yet: false, try later");
+        RemoveDirectoryW(dir.c_str());
+
+        s.reset();
+        check(s.all().empty(), "new game starts without marks");
+    }
+
+    Store* g_shared;
+    volatile LONG g_stop, g_bad;
+
+    DWORD WINAPI aiThread(void*)
+    {
+        while (!g_stop)
+        {
+            Jobs jobs = g_shared->jobsOf(ANN, "Ann");
+            std::vector<Mark> m;
+            if (takeLimit(jobs, place(50), WATER, m))
+                for (size_t i = 0; i < m.size(); ++i)
+                    if (m[i].place.record != "tank" || m[i].resources.size() != 1)
+                        InterlockedIncrement(&g_bad);
+            g_shared->hold(ANN, place(50), WATER, id(10));
+        }
+        return 0;
+    }
+
+    void threads()
+    {
+        Store s;
+        g_shared = &s;
+        HANDLE t = CreateThread(0, 0, aiThread, 0, 0, 0);
+        DWORD start = GetTickCount();
+        for (unsigned i = 0; GetTickCount() - start < 500; ++i)
+        {
+            s.setMark(job(1, "Ann", 50), TAKE, mark(10 + i % 7, res(WATER)), i % 3 != 0);
+            if (i % 100 == 0)
+                s.reset();
+        }
+        g_stop = 1;
+        WaitForSingleObject(t, INFINITE);
+        CloseHandle(t);
+        check(g_bad == 0, "two threads: copies stay whole");
+    }
+}
+
+int main()
+{
+    rules();
+    storing();
+    choosing();
+    places();
+    forgetting();
+    heroes();
+    applying();
+    saving();
+    threads();
+    return report("core");
+}
