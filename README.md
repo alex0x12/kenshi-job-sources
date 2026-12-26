@@ -8,6 +8,8 @@ It is a plugin mod for Kenshi, loaded by RE_Kenshi.
 
 Source code: <https://github.com/alex0x12/kenshi-job-sources>
 
+Nexus Mods page: <https://www.nexusmods.com/kenshi/mods/2372>
+
 ## Requirements
 
 - Kenshi, Steam version. The GOG version has not been tested.
