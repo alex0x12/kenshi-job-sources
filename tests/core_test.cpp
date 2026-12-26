@@ -575,6 +575,108 @@ namespace
         CloseHandle(t);
         check(g_bad == 0, "two threads: copies stay whole");
     }
+
+    Given given(const std::string& item, const char* name, bool wanted)
+    {
+        Given g;
+        g.item = item;
+        g.name = name;
+        g.wanted = wanted;
+        return g;
+    }
+    std::vector<Given> one(const Given& g) { return std::vector<Given>(1, g); }
+
+    bool forMachine(const Store& s, const Id& hero, const std::string& item, unsigned n)
+    {
+        return samePlace(s.carriedFor(hero, item), place(n));
+    }
+    bool forNone(const Store& s, const Id& hero, const std::string& item) { return s.carriedFor(hero, item).id.none(); }
+
+    void carrying()
+    {
+        Store s;
+        check(forNone(s, ANN, RICE) && s.carried(ANN) == "-", "nothing carried at first");
+        s.took(ANN, one(given(RICE, "Rice", true)), place(5), "Still@5,0");
+        check(forMachine(s, ANN, RICE, 5), "a take for a machine is remembered");
+        check(forNone(s, BOB, RICE), "for that hero only");
+        s.took(ANN, one(given(WATER, "Water", true)), place(5), "Still@5,0");
+        check(forMachine(s, ANN, RICE, 5) && forMachine(s, ANN, WATER, 5), "rice, then water: both");
+        check(s.carried(ANN) == "Water>Still@5,0; Rice>Still@5,0" && s.carried(BOB) == "-", "as the log shows it");
+
+        std::vector<Given> two = one(given(RICE, "Rice", true));
+        two.push_back(given(VEG, "Veg", false));
+        s.took(ANN, one(given(VEG, "Veg", true)), place(6), "Kitchen@6,0");
+        s.took(ANN, two, place(6), "Kitchen@6,0");
+        check(forMachine(s, ANN, RICE, 6), "a later take for another machine moves the item to it");
+        check(forNone(s, ANN, VEG), "what the machine does not take in is forgotten");
+        check(forMachine(s, ANN, WATER, 5), "what the source does not give is left alone");
+
+        two = one(given(RICE, "Rice", false));
+        s.took(ANN, two, Place(), "-");
+        check(forNone(s, ANN, RICE) && forMachine(s, ANN, WATER, 5), "a take for no machine forgets its own items");
+
+        s.reset();
+        check(forNone(s, ANN, WATER), "a load or a new game forgets it");
+        s.took(ANN, one(given(RICE, "Rice", true)), place(5), "Still@5,0");
+        s.replace(Jobs());
+        check(forNone(s, ANN, RICE), "so does reading a save");
+    }
+
+    bool left(const Jobs& jobs, const StoreAsk& ask, const Place& working, const OwnMachine& m, const char* why = "")
+    {
+        std::string item = "?";
+        const bool result = leftOut(jobs, ask, working, m, item);
+        return result && (!*why || item == why);
+    }
+
+    void machines()
+    {
+        // A farm (1) with rice sent to box 7; the machine asked about is 5.
+        Jobs live(1, job(1, "Ann", 1, false, res(RICE)));
+        live[0].store.push_back(mark(7, res(RICE)));
+        OwnMachine m;
+        m.place = place(5);
+        m.items = res(RICE);
+        StoreAsk ask;
+        ask.destination = true;
+
+        check(left(live, ask, Place(), m, RICE.c_str()), "own machine without the mark: left out");
+        check(!left(Jobs(), ask, Place(), m), "no marks: as in the game");
+        Jobs marked = live;
+        marked[0].store.push_back(mark(5, res(RICE)));
+        check(!left(marked, ask, Place(), m), "marked: offered");
+        check(!left(live, ask, place(5), m), "what the hero works for: offered");
+        check(left(live, ask, place(4), m), "working on another machine does not help");
+
+        m.forIt = res(RICE);
+        check(!left(live, ask, Place(), m), "carried for it: offered");
+        m.lying = res(RICE);
+        check(left(live, ask, Place(), m), "unless the same lies in another own machine being emptied");
+        m.lying = res(VEG);
+        check(!left(live, ask, Place(), m), "something else lying there does not matter");
+        m.forIt = m.lying = res();
+
+        m.items = res(WATER);
+        check(!left(live, ask, Place(), m), "an item without marks limits nothing");
+        m.items = res(WATER, RICE);
+        check(left(live, ask, Place(), m, RICE.c_str()), "one marked item leaves the whole machine out");
+        m.forIt = res(WATER);
+        check(left(live, ask, Place(), m, RICE.c_str()), "carried water does not excuse the rice");
+        m.forIt = res();
+
+        // Asking about a building that is not the hero's machine, without choosing a place.
+        const Place box = place(8);
+        ask.subject = &box;
+        ask.destination = false;
+        check(!left(live, ask, Place(), m), "the check before fetching from a storage hides nothing");
+        ask.destination = true;
+        check(left(live, ask, Place(), m), "choosing where to carry does");
+        const Place farm = place(1);
+        ask.subject = &farm;
+        ask.ownMachine = true;
+        ask.destination = false;
+        check(left(live, ask, Place(), m), "so does the check before emptying an own machine");
+    }
 }
 
 int main()
@@ -590,5 +692,7 @@ int main()
     geometry();
     saving();
     threads();
+    carrying();
+    machines();
     return report("core");
 }

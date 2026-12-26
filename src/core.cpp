@@ -217,6 +217,25 @@ namespace js
         return !allowed.empty();
     }
 
+    bool leftOut(const Jobs& live, const StoreAsk& ask, const Place& working, const OwnMachine& machine, std::string& why)
+    {
+        if (samePlace(machine.place, working))
+            return false;
+        std::vector<Mark> allowed;
+        for (size_t i = 0; i < machine.items.size(); ++i)
+        {
+            const std::string& item = machine.items[i];
+            if (!storeLimit(live, ask, item, allowed) || marked(allowed, machine.place))
+                continue;
+            // What was fetched for this machine goes into it, unless it gets mixed with the same from another one.
+            if (contains(machine.forIt, item) && !contains(machine.lying, item))
+                continue;
+            why = item;
+            return true;
+        }
+        return false;
+    }
+
     std::vector<size_t> order(const std::vector<int>& counts, int held)
     {
         std::vector<size_t> result;
@@ -285,6 +304,7 @@ namespace js
         Lock l(lock);
         jobs.clear();
         held.clear();
+        cargo.clear();
     }
 
     void Store::replace(const Jobs& all)
@@ -292,6 +312,7 @@ namespace js
         Lock l(lock);
         jobs = all;
         held.clear();
+        cargo.clear();
     }
 
     Jobs Store::all() const
@@ -474,6 +495,41 @@ namespace js
                 jobs[i].heroName = name;
                 jobs[i].bound = true;
             }
+    }
+
+    void Store::took(const Id& hero, const std::vector<Given>& given, const Place& target, const std::string& label)
+    {
+        Lock l(lock);
+        for (size_t i = 0; i < given.size(); ++i)
+        {
+            const std::pair<Id, std::string> key(hero, given[i].item);
+            if (!given[i].wanted)
+            {
+                cargo.erase(key);
+                continue;
+            }
+            Cargo& c = cargo[key];
+            c.target = target;
+            c.note = given[i].name + '>' + label;
+        }
+    }
+
+    Place Store::carriedFor(const Id& hero, const std::string& item) const
+    {
+        Lock l(lock);
+        std::map<std::pair<Id, std::string>, Cargo>::const_iterator it = cargo.find(std::make_pair(hero, item));
+        return it == cargo.end() ? Place() : it->second.target;
+    }
+
+    std::string Store::carried(const Id& hero) const
+    {
+        Lock l(lock);
+        std::string text;
+        std::map<std::pair<Id, std::string>, Cargo>::const_iterator it =
+            cargo.lower_bound(std::make_pair(hero, std::string()));
+        for (; it != cargo.end() && it->first.first == hero; ++it)
+            text += (text.empty() ? "" : "; ") + it->second.note;
+        return text.empty() ? "-" : text;
     }
 
     Id Store::heldSource(const Id& hero, const Place& target, const std::string& item) const

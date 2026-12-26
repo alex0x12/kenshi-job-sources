@@ -87,6 +87,27 @@ namespace js
     // "Store in". True when the search is limited to `allowed`.
     bool storeLimit(const Jobs& live, const StoreAsk& ask, const std::string& item, std::vector<Mark>& allowed);
 
+    // One of the hero's machines, as a search for a place is about to offer it.
+    struct OwnMachine
+    {
+        Place place;
+        Resources items; // what the search is about and the machine takes in
+        Resources forIt; // of those, what the hero carries for this machine
+        Resources lying; // of those, what lies in another machine of the hero's that the search is emptying
+    };
+
+    // "Store in" for the machines of the job list, which the game offers before any storage: true when this one
+    // is left out of the search, `why` being the item that does it. `working`: what the hero is working for.
+    bool leftOut(const Jobs& live, const StoreAsk& ask, const Place& working, const OwnMachine& machine, std::string& why);
+
+    // One item a building gives at the moment the hero takes from it.
+    struct Given
+    {
+        std::string item, name; // record id; the name is for the log
+        bool wanted;            // the machine being worked takes it in, and is not the building taken from
+        Given() : wanted(false) {}
+    };
+
     // Indices of the sources to try, fullest first; `held` stays first while it has at least half of the fullest.
     std::vector<size_t> order(const std::vector<int>& counts, int held);
 
@@ -126,6 +147,12 @@ namespace js
         mutable CRITICAL_SECTION lock;
         Jobs jobs;
         std::map<std::string, Id> held; // hero, target and item: the source chosen last
+        struct Cargo
+        {
+            Place target;
+            std::string note; // item and machine, for the log
+        };
+        std::map<std::pair<Id, std::string>, Cargo> cargo; // hero and item: what is carried for a machine; not saved
         Store(const Store&);
         Store& operator=(const Store&);
     public:
@@ -146,6 +173,12 @@ namespace js
         void forget(const Id& hero, const Place& target);
         void learnOutputs(const Id& hero, const Place& target, const Resources& outputs);
         void rebind(const Id& oldHero, const std::string& oldName, const Id& hero, const std::string& name);
+
+        // A take by the hero. `target` (`label` in the log) is the machine being worked: the wanted items are
+        // carried for it from now on, and the others of this take for none.
+        void took(const Id& hero, const std::vector<Given>& given, const Place& target, const std::string& label);
+        Place carriedFor(const Id& hero, const std::string& item) const; // an empty place: for no machine
+        std::string carried(const Id& hero) const;                       // "item>machine; ..." or "-"
 
         Id heldSource(const Id& hero, const Place& target, const std::string& item) const;
         void hold(const Id& hero, const Place& target, const std::string& item, const Id& source);
