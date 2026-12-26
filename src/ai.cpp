@@ -405,7 +405,7 @@ namespace js
             bool hands;      // what the hero carries is part of the search
             Place subject, working;
             StoreAsk ask;
-            Inventory* emptied; // of `about` when that is an own machine
+            Inventory* there; // of `about`: the game takes into the search only what lies in it
         };
 
         // True when this machine of the job list is to be left out; `why` is the item that does it.
@@ -418,13 +418,14 @@ namespace js
             for (size_t i = 0; i < takes.inputs.size(); ++i)
             {
                 GameData* item = takes.inputs[i];
-                if (!(s.hands && carries(s.hero, item)) && !about.gives(item))
+                const bool lies = s.there && s.there->countItems(item) > 0 && about.gives(item);
+                if (!lies && !(s.hands && carries(s.hero, item)))
                     continue;
                 const std::string sid = sidOf(item);
                 own.items.push_back(sid);
                 if (samePlace(g_store.carriedFor(hero, sid), own.place))
                     own.forIt.push_back(sid);
-                if (s.emptied && s.emptied->countItems(item) > 0)
+                if (lies && s.ask.ownMachine)
                     own.lying.push_back(sid);
             }
             std::string sid;
@@ -466,7 +467,7 @@ namespace js
                 s.ask.subject = &s.subject;
                 s.ask.ownMachine = ownMachine(list, s.about);
             }
-            s.emptied = s.ask.ownMachine ? s.about->getInventory() : 0;
+            s.there = s.about ? s.about->getInventory() : 0;
 
             const Facts about(s.about);
             const std::vector<hand> targets = slotTargets(hero);

@@ -260,6 +260,7 @@ void ownCases()
     objects[still].full = true;
     check(where(rei, 0) == paddy, "10: the paddy too");
     objects[still].full = false;
+    check(seenBy(rei, paddy) == 3, "10: an empty paddy brings no rice into the search: nothing is left out over it");
     hands.count[r_water] = 0;
     hands.count[r_rice] = 5;
 
