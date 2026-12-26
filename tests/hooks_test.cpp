@@ -137,6 +137,7 @@ namespace
     }
 #include "save_cases.h"
 #include "clicks_cases.h"
+#include "own_cases.h"
 
     // 42310|42310 in a save: a storage may name one item in two of its lists.
     void factsCases()
@@ -441,6 +442,7 @@ int main()
     startCases();
     instanceCases();
     jobsCases();
+    ownCases();
     saveCases();
     clickCases();
     factsCases();

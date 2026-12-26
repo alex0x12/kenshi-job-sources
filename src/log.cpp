@@ -24,6 +24,7 @@ namespace js
             DWORD at;
         };
         std::map<std::string, Last> g_last;
+        std::map<std::string, std::string> g_steps; // the last step of each hero
 
         struct Lock
         {
@@ -101,6 +102,19 @@ namespace js
     {
         Lock lock;
         g_last.clear();
+        g_steps.clear();
+    }
+
+    bool logging() { return g_file != INVALID_HANDLE_VALUE; }
+
+    bool stepped(const std::string& hero, const std::string& step)
+    {
+        Lock lock;
+        std::string& last = g_steps[hero];
+        if (last == step)
+            return false;
+        last = step;
+        return true;
     }
 
     Line::Line(const char* event, Character* hero, bool clock)

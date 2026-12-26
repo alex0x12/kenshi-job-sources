@@ -112,23 +112,8 @@ namespace js
         hand target;
     };
 
-    inline std::vector<JobEntry> jobList(Character* hero)
-    {
-        std::vector<JobEntry> list;
-        AITaskSytem* tasks = tasksOf(hero);
-        const int count = tasks ? tasks->getPermajobCount() : 0;
-        for (int slot = 0; slot < count; ++slot)
-        {
-            const int type = (int)tasks->getPermajob(slot);
-            const Tasker* task = usesMarks(type) ? tasks->getPermajobData(slot) : 0;
-            if (!task)
-                continue;
-            TaskMatch match(const_cast<Tasker*>(task));
-            JobEntry entry = { type, match.subject };
-            list.push_back(entry);
-        }
-        return list;
-    }
+    // The whole list, also inside a search that is shown only a part of it. Defined with that search, in ai.cpp.
+    std::vector<JobEntry> jobList(Character* hero);
 
     inline std::vector<Place> targetsOf(const std::vector<JobEntry>& list)
     {

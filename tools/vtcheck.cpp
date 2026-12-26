@@ -5,6 +5,7 @@
 #include <kenshi/Character.h>
 #include <kenshi/Inventory.h>
 #include <kenshi/GameData.h>
+#include <kenshi/Item.h>
 #include <kenshi/Building/Building.h>
 #include <kenshi/Building/StorageBuilding.h>
 #include <kenshi/Building/ProductionBuilding.h>
@@ -19,6 +20,8 @@ extern "C"
     void vt_getAABB_0xF0(RootObject* o, const Ogre::Aabb*& box) { box = &o->getAABB(); }
     void vt_getAABBOfBuilding_0xF0(Building* b, const Ogre::Aabb*& box) { box = &b->getAABB(); }
     void vt_getInventory_0x160(Building* b, Inventory*& i) { i = b->getInventory(); }
+    void vt_getInventoryOfCharacter_0x160(Character* c, Inventory*& i) { i = c->getInventory(); }
+    void vt_getInventoryOfBackpack_0x160(ContainerItem* c, Inventory*& i) { i = c->getInventory(); }
     void vt_getFunctionStuff_0x2F8(Building* b, StorageBuilding*& s) { s = b->getFunctionStuff(); }
     void vt_getProductionBuilding_0x3B0(Building* b, ProductionBuilding*& p) { p = b->getProductionBuilding(); }
     void vt_isDestroyed_0x330(Building* b, bool& r) { r = b->isDestroyed(); }

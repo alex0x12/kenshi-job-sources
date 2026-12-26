@@ -57,6 +57,8 @@ button, which tells apart two jobs of the same name.
   next job.
 - What a character carries is not tied to a job: a job without "Store in" marks follows those another job of the same
   character has for the same resource. So does the game's "Ditch items" option.
+- What a character fetches for one of their machines still goes into that machine, even when other places are marked
+  for that resource.
 - A one-off order (without Shift) for the same target follows the marks too.
 - Deleting a job forgets its marks. The order of the jobs does not matter.
 

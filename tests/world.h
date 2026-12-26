@@ -9,6 +9,7 @@
 #include <kenshi/SaveManager.h>
 #include <kenshi/SaveFileSystem.h>
 
+#include <algorithm>
 #include <map>
 #include <new>
 #include <string.h>
@@ -34,11 +35,15 @@ namespace fake
         std::vector<GameData*> alsoHeld; // named again by getItemsWeWantRidOf
         GameData* output;
         AI* ai;
-        Obj() : data(0), pos(0, 0, 0), storage(false), production(false), brokenName(false), player(false),
-                full(false), unreachable(false), destroyed(false), town(0), faction(0), output(0), ai(0) {}
+        ContainerItem* backpack;
+        // Not inlined: deep inside a large function the compiler would import Vector3's constructor from Ogre.
+        __declspec(noinline) Obj() : data(0), pos(0, 0, 0), storage(false), production(false), brokenName(false), player(false),
+                full(false), unreachable(false), destroyed(false), town(0), faction(0), output(0), ai(0),
+                backpack(0) {}
     };
     struct Task
     {
+        char head[0x10]; // as in the game's Tasker: the target hand is at +0x10
         hand subject;
         int type;
     };
@@ -62,11 +67,17 @@ namespace fake
     int orders, selections; // what the game itself did with clicks
 
     template <class F> void* addressOf(F f) { return (void*&)f; }
-    template <class F> F hooked(void* target)
+    void* hookOf(void* target) // the last hook installed, or 0
     {
         for (size_t i = hooks.size(); i-- > 0;)
             if (hooks[i].first == target)
-                return (F)hooks[i].second;
+                return hooks[i].second;
+        return 0;
+    }
+    template <class F> F hooked(void* target)
+    {
+        if (void* detour = hookOf(target))
+            return (F)detour;
         printf("no hook for target\n");
         ExitProcess(2);
     }
@@ -79,6 +90,21 @@ namespace fake
     typedef bool (*ActionFn)(CharBody*, Tasker*);
     typedef void (*SelectFn)(PlayerInterface*, RootObject*, bool);
     typedef bool (*OrderFn)(PlayerInterface*, Building*, const Ogre::Vector3&, bool);
+    typedef int (*CountFn)(const OrdersReceiver*);
+    typedef const Tasker* (*DataFn)(const OrdersReceiver*, int);
+    typedef bool (*ForFn)(AI*, const hand&, hand&, bool);
+    typedef float (*GoapFn)(AITaskSytem*, Tasker*, bool, bool);
+
+    // These four are patched in place, as the game's: every call, the plugin's own too, goes to the hook, and
+    // the "original" the hook gets is the body.
+    int countBody(const OrdersReceiver* self);
+    const Tasker* dataBody(const OrdersReceiver* self, int slot);
+    bool forBody(AI* self, const hand& forwhat, hand& out, bool includeHands);
+    float goapBody(AITaskSytem* self, Tasker* task, bool, bool);
+    void* bodyOf(void* target);
+
+    void (*inPlan)(AITaskSytem*); // what happens while a plan is built
+    void (*inSearch)(AI*);        // ...and in the middle of findResourceDestinationFor
 }
 
 // ---- KenshiLib ----
@@ -88,7 +114,7 @@ KenshiLib::HookStatus KenshiLib::AddHook(void* target, void* detour, void** orig
     if (target == fake::refuse)
         return (HookStatus)1;
     fake::hooks.push_back(std::make_pair(target, detour));
-    *original = target;
+    *original = fake::bodyOf(target);
     return SUCCESS;
 }
 KenshiLib::BinaryVersion KenshiLib::GetKenshiVersion() { return BinaryVersion(BinaryVersion::STEAM, "test"); }
@@ -172,9 +198,20 @@ int Inventory::countItems(GameData* d) const
         ? reinterpret_cast<const fake::Stock*>(this)->count.find(d)->second : 0;
 }
 bool StorageBuilding::limitedByType() const { return (int)specialItemTypesOnly != 0; }
-int OrdersReceiver::getPermajobCount() const { return (int)fake::jobs[me].size(); }
+int OrdersReceiver::getPermajobCount() const
+{
+    if (void* detour = fake::hookOf(fake::addressOf(&OrdersReceiver::getPermajobCount)))
+        return ((fake::CountFn)detour)(this);
+    return fake::countBody(this);
+}
 TaskType OrdersReceiver::getPermajob(int i) const { return (TaskType)fake::jobs[me][i]->type; }
-const Tasker* OrdersReceiver::getPermajobData(int i) const { return reinterpret_cast<const Tasker*>(fake::jobs[me][i]); }
+const Tasker* OrdersReceiver::getPermajobData(int i) const
+{
+    if (void* detour = fake::hookOf(fake::addressOf(&OrdersReceiver::getPermajobData)))
+        return ((fake::DataFn)detour)(this, i);
+    return fake::dataBody(this, i);
+}
+ContainerItem* Character::hasABackpackOn() const { return fake::objects[this].backpack; }
 TaskMatch::TaskMatch(Tasker* t)
     : taskData(reinterpret_cast<const TaskData*>(&reinterpret_cast<fake::Task*>(t)->type))
 {
@@ -292,12 +329,119 @@ float AI::findResourceSourceForMe(const hand& in, hand& out, bool)
 }
 float AI::findResourceDestinationForMe(const hand& in, hand& out, bool)
 {
-    StorageBuilding* result = fake::hooked<fake::StoreFn>(fake::addressOf(&AI::findResourceStorageBulidingFor))(
-        this, fake::wanted, static_cast<StorageBuilding*>(in.getBuilding()));
     out.setNull();
-    if (result)
-        out = static_cast<RootObjectBase*>(static_cast<Building*>(result))->getHandle();
-    return result ? 1.0f : 0.0f;
+    return findResourceDestinationFor(in, out, true) ? 1.0f : 0.0f;
+}
+bool AI::findResourceDestinationFor(const hand& forwhat, hand& out, bool includeHands)
+{
+    if (void* detour = fake::hookOf(fake::addressOf(&AI::findResourceDestinationFor)))
+        return ((fake::ForFn)detour)(this, forwhat, out, includeHands);
+    return fake::forBody(this, forwhat, out, includeHands);
+}
+float AITaskSytem::runGOAP(Tasker* task, bool a2, bool playerOrder)
+{
+    if (void* detour = fake::hookOf(fake::addressOf(&AITaskSytem::runGOAP)))
+        return ((fake::GoapFn)detour)(this, task, a2, playerOrder);
+    return fake::goapBody(this, task, a2, playerOrder);
+}
+
+namespace fake
+{
+    int countBody(const OrdersReceiver* self) { return (int)jobs[self->me].size(); }
+    const Tasker* dataBody(const OrdersReceiver* self, int slot)
+    {
+        const std::vector<Task*>& list = jobs[self->me];
+        return slot >= 0 && slot < (int)list.size() ? reinterpret_cast<const Tasker*>(list[slot]) : 0;
+    }
+    float goapBody(AITaskSytem* self, Tasker*, bool, bool)
+    {
+        if (inPlan)
+            inPlan(self);
+        return 1.0f;
+    }
+    void* bodyOf(void* target)
+    {
+        if (target == addressOf(&OrdersReceiver::getPermajobCount))
+            return (void*)&countBody;
+        if (target == addressOf(&OrdersReceiver::getPermajobData))
+            return (void*)&dataBody;
+        if (target == addressOf(&AI::findResourceDestinationFor))
+            return (void*)&forBody;
+        if (target == addressOf(&AITaskSytem::runGOAP))
+            return (void*)&goapBody;
+        return target;
+    }
+
+    void inStock(const void* of, std::vector<GameData*>& items)
+    {
+        std::map<GameData*, int>& stock = objects[of].stock.count;
+        for (std::map<GameData*, int>::iterator it = stock.begin(); it != stock.end(); ++it)
+            if (it->second > 0 && std::find(items.begin(), items.end(), it->first) == items.end())
+                items.push_back(it->first);
+    }
+
+    // As the game (1.0.65, 0x5A4F10): the request is what the hero carries, when asked for, and what the building
+    // gives; the machines of the job list, and that building, take out of it what they have an input for;
+    // storage is sought for the rest only; the nearest candidate wins, and `out` is written only then.
+    // With `wanted` set the request is that one item.
+    bool forBody(AI* self, const hand& forwhat, hand& out, bool includeHands)
+    {
+        Building* about = forwhat.getBuilding();
+        std::vector<GameData*> items;
+        if (wanted)
+            items.push_back(wanted);
+        else
+        {
+            if (includeHands)
+            {
+                inStock(self->me, items);
+                if (objects[self->me].backpack)
+                    inStock(objects[self->me].backpack, items);
+            }
+            if (about && !objects[about].production)
+                inStock(about, items);
+            else if (about && objects[about].stock.count[objects[about].output] > 0)
+                items.push_back(objects[about].output);
+        }
+
+        std::vector<Building*> machines, candidates;
+        AITaskSytem* tasks = self->taskSystemAI;
+        for (int i = 0; i < tasks->getPermajobCount(); ++i)
+        {
+            const char* data = reinterpret_cast<const char*>(tasks->getPermajobData(i));
+            if (Building* b = reinterpret_cast<const hand*>(data + 0x10)->getBuilding()) // no null check there
+                machines.push_back(b);
+        }
+        if (about)
+            machines.push_back(about);
+        if (inSearch)
+            inSearch(self);
+
+        for (size_t m = 0; m < machines.size(); ++m)
+        {
+            Obj& o = objects[machines[m]];
+            for (size_t i = items.size(); i-- > 0;)
+                for (size_t k = 0; o.production && !o.full && k < o.inputs.size(); ++k)
+                    if (o.inputs[k]->item == items[i])
+                    {
+                        candidates.push_back(machines[m]);
+                        items.erase(items.begin() + i);
+                        break;
+                    }
+        }
+        for (size_t i = 0; i < items.size(); ++i)
+            if (StorageBuilding* store = hooked<StoreFn>(addressOf(&AI::findResourceStorageBulidingFor))(
+                    self, items[i], static_cast<StorageBuilding*>(about)))
+                candidates.push_back(static_cast<Building*>(store));
+
+        Building* best = 0;
+        for (size_t i = 0; i < candidates.size(); ++i)
+            if (!best || distance(self->me, candidates[i]) < distance(self->me, best))
+                best = candidates[i];
+        if (best)
+            out = static_cast<RootObjectBase*>(best)->getHandle();
+        return best != 0;
+    }
 }
 StorageBuilding* AI::findResourceStorageBulidingFor(GameData* needed, StorageBuilding* skip)
 {

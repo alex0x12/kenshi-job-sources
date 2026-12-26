@@ -13,7 +13,7 @@ python3 -I - vtcheck.asm <<'EOF'
 import re, sys
 asm = open(sys.argv[1], errors="replace").read()
 procs = re.findall(r"^(vt_\w+)_0x([0-9A-F]+)\s+PROC(.*?)^\1_0x\2\s+ENDP", asm, re.M | re.S)
-assert len(procs) == 15, len(procs)
+assert len(procs) == 17, len(procs)
 bad = 0
 for name, want, body in procs:
     # The first indirect jump through the table: call/jmp QWORD PTR [reg+N] (N decimal or hex with h).

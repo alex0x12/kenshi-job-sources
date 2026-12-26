@@ -7,7 +7,7 @@
 
 namespace js
 {
-    bool g_takeRules, g_storeRules;
+    bool g_takeRules, g_storeRules, g_hideRules;
 
     namespace
     {
@@ -18,6 +18,10 @@ namespace js
         typedef bool (*GroundFn)(AI*, Item*);
         typedef void (*SetGoalFn)(AITaskSytem*, Tasker*, float, int);
         typedef bool (*SetActionFn)(CharBody*, Tasker*);
+        typedef bool (*DestinationForFn)(AI*, const hand&, hand&, bool);
+        typedef float (*PlanFn)(AITaskSytem*, Tasker*, bool, bool);
+        typedef int (*JobCountFn)(const OrdersReceiver*);
+        typedef const Tasker* (*JobDataFn)(const OrdersReceiver*, int);
 
         FindForMeFn o_source, o_destination;
         GetSourceFn o_getSource;
@@ -26,6 +30,10 @@ namespace js
         GroundFn o_ground;
         SetGoalFn o_setGoal;
         SetActionFn o_setAction;
+        DestinationForFn o_destinationFor;
+        PlanFn o_plan;
+        JobCountFn o_jobCount;
+        JobDataFn o_jobData;
 
         // The player's hero this call is about, or 0: everything else goes straight to the game.
         Character* player(Character* c)
@@ -58,6 +66,39 @@ namespace js
         private:
             Restore& operator=(const Restore&);
         };
+
+        // What the hero is working for: inside runGOAP the target of the job being planned, else the current
+        // goal's. The game drops the goal between steps, so that one is often empty.
+        hand workingFor(Character* hero)
+        {
+            AITaskSytem* tasks = tasksOf(hero);
+            if (!tasks)
+                return hand();
+            const Ctx& c = ctx();
+            return c.planner == tasks ? c.plannedFor : tasks->currentGoal.subject;
+        }
+
+        // The target of every slot of the job list, whatever the type of the job.
+        std::vector<hand> slotTargets(Character* hero)
+        {
+            std::vector<hand> targets;
+            AITaskSytem* tasks = tasksOf(hero);
+            if (!tasks)
+                return targets;
+            Restore<const OrdersReceiver*> whole(ctx().listOf, 0);
+            const int count = tasks->getPermajobCount();
+            for (int slot = 0; slot < count; ++slot)
+            {
+                hand target;
+                if (const Tasker* task = tasks->getPermajobData(slot))
+                {
+                    TaskMatch match(const_cast<Tasker*>(task));
+                    target = match.subject;
+                }
+                targets.push_back(target);
+            }
+            return targets;
+        }
 
         // ---- take from ----
 
@@ -343,6 +384,222 @@ namespace js
             catch (...) { fail("narrow"); }
         }
 
+        // ---- store in: the machines of the job list ----
+
+        bool carries(Character* hero, GameData* item)
+        {
+            Inventory* hands = hero->getInventory();
+            if (hands && hands->countItems(item) > 0)
+                return true;
+            ContainerItem* bag = hero->hasABackpackOn();
+            Inventory* back = bag ? bag->getInventory() : 0;
+            return back && back->countItems(item) > 0;
+        }
+
+        // One search of findResourceDestinationFor, as far as the hero's machines are concerned.
+        struct Search
+        {
+            Character* hero;
+            Jobs jobs;
+            Building* about; // the building the game asks about, 0 when none
+            bool hands;      // what the hero carries is part of the search
+            Place subject, working;
+            StoreAsk ask;
+            Inventory* emptied; // of `about` when that is an own machine
+        };
+
+        // True when this machine of the job list is to be left out; `why` is the item that does it.
+        bool keptOut(const Search& s, const Facts& about, Building* machine, GameData*& why)
+        {
+            const Facts takes(machine);
+            const Id hero = toId(s.hero->getHandle());
+            OwnMachine own;
+            own.place = placeOf(machine);
+            for (size_t i = 0; i < takes.inputs.size(); ++i)
+            {
+                GameData* item = takes.inputs[i];
+                if (!(s.hands && carries(s.hero, item)) && !about.gives(item))
+                    continue;
+                const std::string sid = sidOf(item);
+                own.items.push_back(sid);
+                if (samePlace(g_store.carriedFor(hero, sid), own.place))
+                    own.forIt.push_back(sid);
+                if (s.emptied && s.emptied->countItems(item) > 0)
+                    own.lying.push_back(sid);
+            }
+            std::string sid;
+            if (!leftOut(s.jobs, s.ask, s.working, own, sid))
+                return false;
+            for (size_t i = 0; i < takes.inputs.size(); ++i)
+                if (sidOf(takes.inputs[i]) == sid)
+                    why = takes.inputs[i];
+            return true;
+        }
+
+        void reportHidden(const Search& s, Building* machine, GameData* item)
+        {
+            const std::string from = label(s.about);
+            const std::string key = s.hero->getHandle().toString() + " HIDE " + from + (s.hands ? " 1 " : " 0 ")
+                + label(machine);
+            if (changed(key, sidOf(item)))
+                Line("HIDE", s.hero).f("from", from).f("hands", s.hands).f("item", nameOf(item))
+                    .f("hidden", label(machine)).write();
+        }
+
+        // The slots of the job list the search may see. The game offers the machines of the list before any
+        // storage, so an unmarked one would take what "Store in" sends elsewhere. False: none is left out.
+        bool planSlots(Character* hero, const hand& forwhat, bool hands, std::vector<int>& shown)
+        {
+            std::vector<JobEntry> list;
+            Search s;
+            s.jobs = marksOf(hero, list);
+            if (s.jobs.empty())
+                return false;
+            s.hero = hero;
+            s.about = forwhat.getBuilding();
+            s.hands = hands;
+            s.working = placeOf(workingFor(hero));
+            s.ask.destination = hands;
+            if (s.about)
+            {
+                s.subject = placeOf(s.about);
+                s.ask.subject = &s.subject;
+                s.ask.ownMachine = ownMachine(list, s.about);
+            }
+            s.emptied = s.ask.ownMachine ? s.about->getInventory() : 0;
+
+            const Facts about(s.about);
+            const std::vector<hand> targets = slotTargets(hero);
+            for (size_t slot = 0; slot < targets.size(); ++slot)
+            {
+                Building* b = targets[slot].getBuilding();
+                GameData* why = 0;
+                // The building asked about is offered by the game itself, whatever the list says.
+                if (b && b != s.about && b->getProductionBuilding() && keptOut(s, about, b, why))
+                {
+                    if (logging())
+                        reportHidden(s, b, why);
+                }
+                else
+                    shown.push_back((int)slot);
+            }
+            return shown.size() < targets.size();
+        }
+
+        bool h_destinationFor(AI* self, const hand& forwhat, hand& out, bool includeHands)
+        {
+            std::vector<int> shown;
+            const OrdersReceiver* list = 0;
+            try
+            {
+                Character* hero = g_storeRules && g_hideRules && self ? player(self->me) : 0;
+                if (hero && planSlots(hero, forwhat, includeHands, shown))
+                    list = self->taskSystemAI;
+            }
+            catch (...) { fail("hide plan"); }
+            if (!list)
+                return o_destinationFor(self, forwhat, out, includeHands);
+            // The game's own list stays as it is: the main thread reads it. Only this call is answered otherwise.
+            Ctx& c = ctx();
+            Restore<const std::vector<int>*> slots(c.shown, &shown);
+            Restore<const OrdersReceiver*> whose(c.listOf, list);
+            return o_destinationFor(self, forwhat, out, includeHands);
+        }
+
+        int h_jobCount(const OrdersReceiver* self)
+        {
+            const Ctx& c = ctx();
+            return c.listOf == self ? (int)c.shown->size() : o_jobCount(self);
+        }
+
+        const Tasker* h_jobData(const OrdersReceiver* self, int slot)
+        {
+            Ctx& c = ctx();
+            if (c.listOf != self)
+                return o_jobData(self, slot);
+            const Tasker* task = 0;
+            if (slot >= 0 && slot < (int)c.shown->size() && (*c.shown)[slot] < o_jobCount(self))
+                task = o_jobData(self, (*c.shown)[slot]);
+            // The game adds 0x10 to this without a look: a slot that has gone reads as a job without a target.
+            return task ? task : reinterpret_cast<const Tasker*>(&c.noJob);
+        }
+
+        float h_plan(AITaskSytem* self, Tasker* task, bool a2, bool playerOrder)
+        {
+            hand target;
+            bool ours = false;
+            try
+            {
+                if (self && task && player(self->me))
+                {
+                    TaskMatch match(task);
+                    target = match.subject;
+                    ours = true;
+                }
+            }
+            catch (...) { fail("plan"); }
+            if (!ours)
+                return o_plan(self, task, a2, playerOrder);
+            Ctx& c = ctx();
+            Restore<const OrdersReceiver*> who(c.planner, self);
+            Restore<hand> what(c.plannedFor, target);
+            return o_plan(self, task, a2, playerOrder);
+        }
+
+        // ---- what is carried ----
+
+        // A take from a building (actions 92 and 247). The game asks where to put the things again and again on
+        // the way, so what was taken for one of the hero's machines is remembered.
+        void rememberTake(Character* hero, const hand& from)
+        {
+            Building* source = from.getBuilding();
+            const Facts gives(source);
+            if (!gives.usable)
+                return;
+            std::vector<GameData*> there = gives.production ? gives.outputs : gives.inputs;
+            for (size_t i = 0; i < gives.held.size(); ++i)
+                once(there, gives.held[i]);
+
+            const hand target = workingFor(hero);
+            Building* machine = target.getBuilding();
+            bool job = false;
+            if (machine && machine != source)
+            {
+                const std::vector<hand> targets = slotTargets(hero);
+                for (size_t i = 0; i < targets.size(); ++i)
+                    job = job || targets[i].getBuilding() == machine;
+            }
+            if (!job)
+                machine = 0;
+            const Facts takes(machine);
+            std::vector<Given> given(there.size());
+            for (size_t i = 0; i < there.size(); ++i)
+            {
+                given[i].item = sidOf(there[i]);
+                given[i].name = nameOf(there[i]);
+                given[i].wanted = takes.usable && takes.accepts(there[i]);
+            }
+            g_store.took(toId(hero->getHandle()), given, machine ? placeOf(machine) : Place(), label(machine));
+        }
+
+        // One line per new step of a hero with marks: who carries what, and for which machine.
+        void reportStep(Character* hero, int task, const hand& subject)
+        {
+            if (task != 92 && task != 93 && task != 247 && task != 113 && task != 114 && task != 242)
+                return;
+            std::vector<JobEntry> list;
+            if (marksOf(hero, list).empty())
+                return;
+            std::ostringstream step;
+            step << task << ' ' << subject.toString();
+            if (!stepped(hero->getHandle().toString(), step.str()))
+                return;
+            Building* at = subject.getBuilding();
+            Line("STEP", hero).f("task", task).f("at", at ? label(at) : subject.toString())
+                .f("job", label(workingFor(hero).getBuilding())).f("for", g_store.carried(toId(hero->getHandle())))
+                .write();
+        }
+
         // ---- the hero went past the marks ----
 
         // `goal`: a new goal of the hero; otherwise the step of the plan the body starts on.
@@ -354,26 +611,24 @@ namespace js
                 return;
             const bool puts = goal || task == 93 || task == 114 || task == 124 || task == 242;
 
-            // The job being worked: its target is the subject of the hero's current goal.
+            // The job being worked. A new goal names it itself; for a step of a plan see workingFor.
             AITaskSytem* tasks = tasksOf(hero);
+            const Place current = placeOf(goal && tasks ? tasks->currentGoal.subject : workingFor(hero));
             Jobs considered;
-            Place current;
-            bool listed = false; // the current goal is a job of the list, with marks or without
-            if (tasks)
-            {
-                current = placeOf(tasks->currentGoal.subject);
-                for (size_t i = 0; i < jobs.size(); ++i)
-                    if (samePlace(jobs[i].target, current))
-                        considered.push_back(jobs[i]);
-                for (size_t i = 0; i < list.size(); ++i)
-                    listed = listed || samePlace(placeOf(list[i].target), current);
-            }
+            bool listed = false; // it is a job of the list, with marks or without
+            for (size_t i = 0; i < jobs.size(); ++i)
+                if (samePlace(jobs[i].target, current))
+                    considered.push_back(jobs[i]);
+            for (size_t i = 0; i < list.size(); ++i)
+                listed = listed || samePlace(placeOf(list[i].target), current);
             const bool working = !considered.empty();
             if (!working)
                 considered = jobs;
             // Busy with a job that has no marks: nothing limits what it takes. Putting away still follows rule 8.
             const bool unmarked = listed && !working;
-            const bool takes = !unmarked && (goal || task == 92 || task == 247 || task == 113 || task == 284);
+            // With no target known there is no telling what a take is for, so it is not judged.
+            const bool judged = !unmarked && !current.id.none();
+            const bool takes = judged && (goal || task == 92 || task == 247 || task == 113 || task == 284);
 
             std::string dir;
             GameData* what = 0;
@@ -409,14 +664,15 @@ namespace js
                         ask.subject = &considered[k].target;
                         ask.ownMachine = !considered[k].storageTarget;
                         ask.destination = true;
-                        if (storeLimit(jobs, ask, item, allowed) && !marked(allowed, place))
+                        if (storeLimit(jobs, ask, item, allowed) && !marked(allowed, place)
+                            && !samePlace(g_store.carriedFor(toId(hero->getHandle()), item), place))
                             dir = "store";
                     }
                 at = label(b);
             }
             else if (Item* item = subject.getItem())
             {
-                if (item->isInInventory || unmarked)
+                if (item->isInInventory || !judged)
                     return;
                 GameData* data = item->getGameData();
                 for (size_t k = 0; dir.empty() && k < considered.size(); ++k)
@@ -458,12 +714,40 @@ namespace js
                 {
                     TaskMatch match(task);
                     if (match.taskData)
-                        leak(hero, false, (int)match.key(), match.subject);
+                    {
+                        const int type = (int)match.key();
+                        if (type == 92 || type == 247)
+                            rememberTake(hero, match.subject);
+                        if (logging())
+                            reportStep(hero, type, match.subject);
+                        leak(hero, false, type, match.subject);
+                    }
                 }
             }
             catch (...) { fail("action"); }
             return result;
         }
+    }
+
+    std::vector<JobEntry> jobList(Character* hero)
+    {
+        std::vector<JobEntry> list;
+        AITaskSytem* tasks = tasksOf(hero);
+        if (!tasks)
+            return list;
+        Restore<const OrdersReceiver*> whole(ctx().listOf, 0); // also inside a search that sees only a part
+        const int count = tasks->getPermajobCount();
+        for (int slot = 0; slot < count; ++slot)
+        {
+            const int type = (int)tasks->getPermajob(slot);
+            const Tasker* task = usesMarks(type) ? tasks->getPermajobData(slot) : 0;
+            if (!task)
+                continue;
+            TaskMatch match(const_cast<Tasker*>(task));
+            JobEntry entry = { type, match.subject };
+            list.push_back(entry);
+        }
+        return list;
     }
 
     void installAi(std::string& report)
@@ -480,10 +764,21 @@ namespace js
         const bool ground = install(report, "itemOnGroundStealingCheckIsSafe", &AI::itemOnGroundStealingCheckIsSafe,
                                     &h_ground, &o_ground);
         install(report, "setCurrentGoal", &AITaskSytem::_NV_setCurrentGoal, &h_setGoal, &o_setGoal);
-        install(report, "setCurrentAction", static_cast<bool (CharBody::*)(Tasker*)>(&CharBody::_NV_setCurrentAction),
-                &h_setAction, &o_setAction);
+        const bool action = install(report, "setCurrentAction",
+                                    static_cast<bool (CharBody::*)(Tasker*)>(&CharBody::_NV_setCurrentAction),
+                                    &h_setAction, &o_setAction);
+        const bool offer = install(report, "findResourceDestinationFor", &AI::findResourceDestinationFor,
+                                   &h_destinationFor, &o_destinationFor);
+        const bool plan = install(report, "runGOAP", &AITaskSytem::runGOAP, &h_plan, &o_plan);
+        const bool jobCount = install(report, "getPermajobCount", &OrdersReceiver::getPermajobCount, &h_jobCount,
+                                      &o_jobCount);
+        const bool jobData = install(report, "getPermajobData", &OrdersReceiver::getPermajobData, &h_jobData,
+                                     &o_jobData);
         // A rule with a hook missing would give a wrong answer, so it is off as a whole.
         g_takeRules = source && getSource && local && ground;
         g_storeRules = destination && storage && local;
+        // Without the target of a plan, or the memory of what was fetched, leaving a machine out would send a hero
+        // back and forth.
+        g_hideRules = offer && plan && jobCount && jobData && action;
     }
 }

@@ -128,6 +128,23 @@ void saveCases()
     loadGame(location, "no such slot");
     check(records() == 0, "a save without the file loads without marks");
 
+    // ---- 17: what is carried belongs to the running game ----
+    js::Given rice;
+    rice.item = "17-rice";
+    rice.wanted = true;
+    const js::Id who = js::toId(of(sue));
+    const js::Place machineAt = js::placeOf(work);
+    js::g_store.took(who, std::vector<js::Given>(1, rice), machineAt, "Smelter");
+    check(!js::g_store.carriedFor(who, "17-rice").id.none(), "17: something carried");
+    newGame();
+    check(js::g_store.carriedFor(who, "17-rice").id.none(), "17: a new game forgets it");
+    js::g_store.took(who, std::vector<js::Given>(1, rice), machineAt, "Smelter");
+    loadGame(location, later);
+    check(js::g_store.carriedFor(who, "17-rice").id.none(), "17: so does a load");
+    js::g_store.took(who, std::vector<js::Given>(1, rice), machineAt, "Smelter");
+    importGame(location, slot);
+    check(js::g_store.carriedFor(who, "17-rice").id.none(), "17: and an import");
+
     refuse = addressOf(&SaveManager::loadGame);
     report_.clear();
     js::installSave(report_);
