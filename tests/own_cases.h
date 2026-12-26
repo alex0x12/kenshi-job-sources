@@ -82,11 +82,11 @@ void countJobs(AI* ai)
     g_seen = ai->taskSystemAI->getPermajobCount();
     g_seenOther = objects[bea].ai->taskSystemAI->getPermajobCount();
 }
-int seenBy(Character* hero, Building* about)
+int seenBy(Character* hero, Building* about, bool includeHands = true)
 {
     g_seen = g_seenOther = -1;
     inSearch = &countJobs;
-    where(hero, about);
+    where(hero, about, includeHands);
     inSearch = 0;
     return g_seen;
 }
@@ -198,7 +198,7 @@ void ownCases()
     check(where(rei, 0) == 0, "2: the marked box out of reach: nowhere");
     objects[ricebox].unreachable = false;
     mark(rei, paddy, js::STORE, still);
-    check(where(rei, 0) == still, "3: a marked machine is offered");
+    check(where(rei, 0) == still && seenBy(rei, 0) == 2, "3: a marked machine is offered, and stays in the list");
     mark(rei, paddy, js::STORE, still, false);
 
     // ---- 4, 5, 6: what was fetched for a machine ----
@@ -249,6 +249,7 @@ void ownCases()
     // ---- 8, 9: the checks before emptying a building ----
     hands.count[r_rice] = 0;
     check(where(rei, ricebox, false) != 0, "8: emptying the rice store has somewhere to go");
+    check(seenBy(rei, ricebox, false) == 3, "8: and that check leaves no machine out");
     g_found = 0;
     plan(rei, still, &askFromBox);
     check(g_found != 0, "8: also while the plan for the Still is built");
