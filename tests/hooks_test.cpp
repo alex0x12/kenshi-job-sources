@@ -116,15 +116,19 @@ namespace
         hooked<GoalFn>(addressOf(&AITaskSytem::_NV_setCurrentGoal))(objects[hero].ai->taskSystemAI,
                                                                    reinterpret_cast<Tasker*>(&t), 1.0f, 2);
     }
-    void action(Character* hero, int type, const hand& subject)
+    bool act(Character* hero, Task& task)
     {
         static CharBody* body = blank<CharBody>();
         body->character = hero;
+        return hooked<ActionFn>(addressOf(static_cast<bool (CharBody::*)(Tasker*)>(&CharBody::_NV_setCurrentAction)))(
+            body, reinterpret_cast<Tasker*>(&task));
+    }
+    void action(Character* hero, int type, const hand& subject)
+    {
         static Task t;
         t.type = type;
         t.subject = subject;
-        hooked<ActionFn>(addressOf(static_cast<bool (CharBody::*)(Tasker*)>(&CharBody::_NV_setCurrentAction)))(
-            body, reinterpret_cast<Tasker*>(&t));
+        act(hero, t);
     }
 
 #include "jobs_cases.h"

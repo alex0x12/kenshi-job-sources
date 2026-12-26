@@ -65,6 +65,9 @@ namespace fake
     Item* stash;        // see getResourceSource
     const hand* preset; // what `found` holds before a search, instead of the job's target
     int orders, selections; // what the game itself did with clicks
+    std::map<const CharBody*, Task*> running; // the action each body is on
+    int actions;                              // times the game was given one
+    bool badMatch;                            // a task cannot be read
 
     template <class F> void* addressOf(F f) { return (void*&)f; }
     void* hookOf(void* target) // the last hook installed, or 0
@@ -212,10 +215,16 @@ const Tasker* OrdersReceiver::getPermajobData(int i) const
     return fake::dataBody(this, i);
 }
 ContainerItem* Character::hasABackpackOn() const { return fake::objects[this].backpack; }
-TaskMatch::TaskMatch(Tasker* t)
-    : taskData(reinterpret_cast<const TaskData*>(&reinterpret_cast<fake::Task*>(t)->type))
+TaskMatch::TaskMatch(Tasker* t) : taskData(0)
 {
-    subject = reinterpret_cast<fake::Task*>(t)->subject;
+    if (fake::badMatch)
+        throw 1;
+    const fake::Task* task = reinterpret_cast<fake::Task*>(t);
+    static std::map<int, int> records; // the game's TaskData: it outlives the tasks
+    int& record = records[task->type];
+    record = task->type;
+    taskData = reinterpret_cast<const TaskData*>(&record);
+    subject = task->subject;
 }
 TaskType TaskMatch::key() const { return (TaskType)*reinterpret_cast<const int*>(taskData); }
 
@@ -458,7 +467,21 @@ void AITaskSytem::_NV_setCurrentGoal(Tasker* t, float, taskPriority)
     currentGoal.taskData = match.taskData;
     currentGoal.subject = match.subject;
 }
-bool CharBody::_NV_setCurrentAction(Tasker*) { return true; }
+// As the game (1.0.65, 0x5C6430): a task that is the same as the running one but another object is deleted at
+// once, and the call says no.
+bool CharBody::_NV_setCurrentAction(Tasker* t)
+{
+    ++fake::actions;
+    fake::Task* task = reinterpret_cast<fake::Task*>(t);
+    fake::Task*& running = fake::running[this];
+    if (running && running != task && running->type == task->type && running->subject == task->subject)
+    {
+        memset(task, 0xDD, sizeof *task);
+        return false;
+    }
+    running = task;
+    return true;
+}
 
 // ---- virtual methods of the fake objects ----
 namespace fake

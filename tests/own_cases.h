@@ -92,6 +92,15 @@ int seenBy(Character* hero, Building* about)
 }
 void breakOff(AI*) { throw 1; }
 
+// The action just given once more, as another task object.
+bool again(Character* hero, int type, const hand& subject)
+{
+    Task* t = new Task;
+    t->type = type;
+    t->subject = subject;
+    return act(hero, *t);
+}
+
 __declspec(noinline) ContainerItem* backpack() // noinline: see fake::Obj
 {
     return object<ContainerItem>("Backpack", (itemType)2, sizeof(ContainerItem), Ogre::Vector3(0, 0, 0), 0);
@@ -341,6 +350,33 @@ void ownCases()
     action(rei, 93, of(still));
     log = fresh();
     check(count(log, "LEAK") == 1 && contains(log, "dir=store"), "15: and into the Still without having fetched for it");
+
+    // ---- a repeated action: the game deletes the task it was given ----
+    forgetCargo();
+    action(rei, 92, of(ricebox)); // no goal yet: for no machine
+    goal(rei, 87, of(still));
+    js::forgetChanges();
+    fresh();
+    check(!again(rei, 92, of(ricebox)), "a repeat is refused, and the game's answer is passed on");
+    log = fresh();
+    check(forStill(r_rice), "a repeated take is remembered, although its task is gone");
+    check(count(log, "STEP") == 1 && contains(log, "task=92") && contains(log, "at=Rice store@400,0")
+          && contains(log, "job=Sake Still@50,0"), "and its step is written");
+    action(rei, 93, of(kitchen));
+    js::forgetChanges();
+    fresh();
+    again(rei, 93, of(kitchen));
+    log = fresh();
+    check(count(log, "LEAK") == 1 && contains(log, "task=93") && contains(log, "at=Kitchen@40,0"),
+          "a repeated step past the marks is reported as what it is");
+    check(count(log, "ERR") == 0, "without a fault");
+    const int given_ = actions;
+    badMatch = true;
+    action(rei, 92, of(ricebox));
+    badMatch = false;
+    check(actions == given_ + 1 && contains(fresh(), "where=action"), "an unreadable task still reaches the game");
+    forgetCargo();
+    js::forgetChanges();
 
     // ---- 16: a hook missing ----
     void* const needed[] = { addressOf(&AI::findResourceDestinationFor), addressOf(&AITaskSytem::runGOAP),

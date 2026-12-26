@@ -707,22 +707,35 @@ namespace js
 
         bool h_setAction(CharBody* self, Tasker* task)
         {
-            const bool result = o_setAction(self, task);
+            // What the task says is copied first: the game deletes a task that only repeats the running action.
+            Character* hero = 0;
+            int type = 0;
+            hand subject;
             try
             {
-                Character* hero = self && task ? player(self->character) : 0;
-                if (hero)
+                Character* c = self && task ? player(self->character) : 0;
+                if (c)
                 {
                     TaskMatch match(task);
                     if (match.taskData)
                     {
-                        const int type = (int)match.key();
-                        if (type == 92 || type == 247)
-                            rememberTake(hero, match.subject);
-                        if (logging())
-                            reportStep(hero, type, match.subject);
-                        leak(hero, false, type, match.subject);
+                        type = (int)match.key();
+                        subject = match.subject;
+                        hero = c;
                     }
+                }
+            }
+            catch (...) { fail("action"); }
+            const bool result = o_setAction(self, task);
+            try
+            {
+                if (hero)
+                {
+                    if (type == 92 || type == 247)
+                        rememberTake(hero, subject);
+                    if (logging())
+                        reportStep(hero, type, subject);
+                    leak(hero, false, type, subject);
                 }
             }
             catch (...) { fail("action"); }
